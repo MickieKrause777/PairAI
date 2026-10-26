@@ -5,15 +5,19 @@ import pairai
 
 def make_llm_runner(responses):
     """Fake llm_runner: returns each response in `responses` in order,
-    (exit code 0, that text, ''). Raises if called more times than provided."""
+    (exit code 0, that text, ''). Raises if called more times than provided.
+    Records each command in `.calls` and each stdin prompt in `.inputs`."""
     calls = []
+    inputs = []
 
-    def runner(cmd, cwd=None, timeout=60):
+    def runner(cmd, cwd=None, timeout=60, input=None):
         calls.append(cmd)
+        inputs.append(input)
         text = responses[len(calls) - 1]
         return 0, text, ""
 
     runner.calls = calls
+    runner.inputs = inputs
     return runner
 
 

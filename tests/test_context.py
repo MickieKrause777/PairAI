@@ -19,7 +19,7 @@ def test_context_reaches_the_prompt_and_caps_large_files(git_repo):
     nav = pairai.Navigator(git_repo, "sonnet", 15, True, "en", 8, llm_runner=llm)
     nav.review(manual=True)
 
-    prompt = llm.calls[0][2]  # ["claude", "-p", prompt, ...]
+    prompt = llm.inputs[0]
     assert "def foo():" in prompt  # full touched-file content
     assert "Driver**: the human at the keyboard" in prompt  # CONTEXT.md
     assert "Use the hosted Claude CLI" in prompt  # ADR
@@ -30,6 +30,21 @@ def test_context_reaches_the_prompt_and_caps_large_files(git_repo):
     nav2 = pairai.Navigator(git_repo, "sonnet", 15, True, "en", 8, llm_runner=llm2)
     nav2.review(manual=True)
 
-    prompt2 = llm2.calls[0][2]
+    prompt2 = llm2.inputs[0]
     assert "(full file)" not in prompt2  # silently falls back to diff-only
     assert "line 499" not in prompt2
+
+
+def test_prompt_goes_over_stdin_not_argv(git_repo):
+    # The prompt starts with "--- <file> (full file) ---" whenever file
+    # context is included; as an argv entry the claude CLI rejected it as
+    # an unknown option, so every review failed.
+    (git_repo / "foo.py").write_text(
+        "def foo():\n    return 1 if True else 2\n", encoding="utf-8"
+    )
+    llm = make_llm_runner(["SKIP"])
+    nav = pairai.Navigator(git_repo, "sonnet", 15, True, "en", 8, llm_runner=llm)
+    nav.review(manual=True)
+
+    assert llm.inputs[0].lstrip().startswith("--- foo.py (full file) ---")
+    assert not any("(full file)" in arg for arg in llm.calls[0])

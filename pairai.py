@@ -269,6 +269,7 @@ MSG = {
         "budget_exhausted": "(hourly budget used up — local checks keep running)",
         "nothing_pending": "(nothing to review yet)",
         "already_reviewed": "(no new changes since the last review)",
+        "nothing_to_raise": "(reviewed - nothing worth a question right now)",
         "ai_flagged_notice": "(this looks like an AI-assisted change)",
         "tag_lint": "lint",
         "tag_navigator": "navigator",
@@ -290,6 +291,7 @@ MSG = {
         "budget_exhausted": "(Stundenbudget aufgebraucht — lokale Checks laufen weiter)",
         "nothing_pending": "(noch nichts zu pruefen)",
         "already_reviewed": "(keine neuen Aenderungen seit der letzten Pruefung)",
+        "nothing_to_raise": "(geprueft - gerade nichts, was eine Frage wert waere)",
         "ai_flagged_notice": "(sieht nach einer KI-unterstuetzten Aenderung aus)",
         "tag_lint": "lint",
         "tag_navigator": "navigator",
@@ -304,10 +306,19 @@ MSG = {
 # ---------------------------------------------------------------- Helpers
 
 
-def run(cmd, cwd=None, timeout=60):
+def run(cmd, cwd=None, timeout=60, input=None):
     try:
+        # Explicit UTF-8: on Windows the locale default (cp1252) can't
+        # decode some bytes the claude CLI emits, which silently lost answers.
         r = subprocess.run(
-            cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
+            cmd,
+            cwd=cwd,
+            input=input,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
         )
         return r.returncode, r.stdout, r.stderr
     except (subprocess.TimeoutExpired, FileNotFoundError):
@@ -575,11 +586,13 @@ class Navigator:
     # -- Stage 2: LLM --------------------------------------------------
 
     def _call_claude(self, prompt, system_prompt, timeout=90):
+        # The prompt goes over stdin: as an argv entry, one starting with
+        # "---" (file context) is parsed as an unknown option, and large
+        # context would hit the Windows command-line length limit.
         return self.llm_runner(
             [
                 "claude",
                 "-p",
-                prompt,
                 "--append-system-prompt",
                 system_prompt,
                 "--model",
@@ -587,6 +600,7 @@ class Navigator:
             ],
             cwd=self.root,
             timeout=timeout,
+            input=prompt,
         )
 
     def _ask(self, diff, extra_context="", flagged=False):
@@ -611,7 +625,8 @@ class Navigator:
         system_prompt = SYSTEM_PROMPTS[self.lang]["flagged" if flagged else "default"]
         code, out, err = self._call_claude(prompt, system_prompt)
         if code != 0:
-            return None if not err else f"[error] {err.strip().splitlines()[0]}"
+            detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
+            return f"[error] claude: {detail}"
         return out.strip()
 
     def _touched_files_from_diff(self, diff):
@@ -727,6 +742,11 @@ class Navigator:
         extra_context = self._build_context(diff)
         answer = self._ask(diff, extra_context=extra_context, flagged=is_flagged)
         if not answer or answer.strip().upper().startswith("SKIP"):
+            if manual:
+                self._notice(self.msg["nothing_to_raise"])
+            return
+        if answer.startswith("[error]"):
+            self._notice(answer)  # a failed call is not a Finding
             return
 
         # never repeat an already-raised finding
