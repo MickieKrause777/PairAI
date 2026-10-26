@@ -16,6 +16,10 @@ _Avoid_: Assistant, bot, reviewer, copilot
 A single flagged observation the Navigator raises about the Driver's code — one severity, one location, one question.
 _Avoid_: Issue, comment, suggestion (suggestion implies a proposed fix, which the Navigator never gives)
 
+**Tip**:
+A nudge the Navigator gives when the Driver is stuck or asks for help in a reply - naming a data structure, technique, complexity target or design principle - that points the way without handing over the solution.
+_Avoid_: hint, answer, fix
+
 **Severity**:
 The urgency label on a Finding: `blocker`, `important`, or `minor`.
 

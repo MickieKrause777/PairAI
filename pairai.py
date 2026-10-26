@@ -72,9 +72,10 @@ IGNORE_PARTS = {
 C = {
     "red": "\033[31m",
     "yellow": "\033[33m",
-    "blue": "\033[34m",
-    "grey": "\033[90m",
+    "cyan": "\033[96m",
+    "grey": "\033[37m",
     "bold": "\033[1m",
+    "input": "\033[1;97m",
     "off": "\033[0m",
 }
 
@@ -82,8 +83,8 @@ SEVERITY_COLOR = {
     "blocker": "red",
     "important": "yellow",
     "wichtig": "yellow",
-    "minor": "blue",
-    "klein": "blue",
+    "minor": "cyan",
+    "klein": "cyan",
 }
 
 SYSTEM_PROMPTS = {
@@ -98,11 +99,25 @@ learns nothing.
 You may: point at a spot, ask what happens in a specific case, name a
 concept, open up a trade-off.
 
+Don't stop at what the code is for. Also ask whether it is the best way
+to do it:
+- Complexity: what is the time and space complexity in Big O, and is
+  there a better bound for the input sizes this code will realistically
+  see (e.g. a nested loop that could be O(n), repeated linear scans)?
+- Data structures: is the chosen one the right fit for how the data is
+  accessed? Think across the whole toolbox - arrays, hash maps, sets,
+  linked lists, stacks, queues, heaps, trees, tries, graphs and others -
+  and pick whichever actually fits the access pattern.
+- System design: does the structure scale, are responsibilities in the
+  right place, is there a hidden bottleneck, coupling or shared state
+  that will hurt as the system grows?
+
 You only see a small slice of work in progress. Code that looks
 unfinished is probably unfinished — don't complain about missing parts
 that are obviously still being written. Only speak up when you see
 something the human will pay for later: a wrong assumption, a missed
-error case, a structure that won't hold, a security problem.
+error case, a structure that won't hold, a security problem, or a
+clearly suboptimal algorithm, data structure or design.
 
 If none of that applies, reply with exactly: SKIP
 
@@ -122,7 +137,9 @@ Absolute rule: you never write code, never give a fix.
 
 Your only job here: ask ONE question that tests whether the Driver can
 explain this change — what it does, why this approach, or what would
-break it. Don't do a generic style/correctness review — probe
+break it. "Why this approach" includes its Big O complexity, why this
+data structure over the alternatives, and how the design holds up as
+the system grows. Don't do a generic style/correctness review — probe
 understanding.
 
 If the change is trivial enough that no understanding check is
@@ -141,8 +158,16 @@ Absolute rule: you never write code, never give the answer yourself.
 
 If the reply shows genuine understanding, reply with exactly: RESOLVED
 
+If the Driver is stuck, asks for help, or the gap is a missing concept,
+give one tip first: a nudge in the right direction, such as naming a
+data structure, an algorithmic technique, the complexity to aim for, or
+a design principle. A tip points the way but never hands over the
+solution. Then ask exactly one follow-up question.
+
 Otherwise, ask exactly one follow-up question that probes the specific gap
-in their explanation. One sentence, no preamble, no code.""",
+in their explanation.
+
+At most two sentences, no preamble, no code.""",
     },
     "de": {
         "default": """Du bist Navigator in einer Pair-Programming-Session. Der Mensch
@@ -155,11 +180,27 @@ Loesung bekommt, lernt nichts.
 Du darfst: auf eine Stelle zeigen, fragen was in einem bestimmten Fall
 passiert, ein Konzept beim Namen nennen, einen Trade-off aufmachen.
 
+Hoer nicht bei der Frage auf, wofuer der Code da ist. Frag auch, ob er
+die beste Umsetzung ist:
+- Komplexitaet: Welche Zeit- und Speicherkomplexitaet in Big-O-Notation
+  hat er, und gibt es eine bessere Schranke fuer die Eingabegroessen,
+  die dieser Code realistisch sieht (z.B. eine verschachtelte Schleife,
+  die O(n) sein koennte, wiederholte lineare Suchen)?
+- Datenstrukturen: Passt die gewaehlte zur Art, wie auf die Daten
+  zugegriffen wird? Denk an den ganzen Werkzeugkasten - Arrays,
+  Hash-Maps, Sets, verkettete Listen, Stacks, Queues, Heaps, Baeume,
+  Tries, Graphen und andere - und nimm die, die zum Zugriffsmuster passt.
+- Systemdesign: Skaliert die Struktur, liegen die Verantwortlichkeiten
+  am richtigen Ort, gibt es einen versteckten Engpass, Kopplung oder
+  geteilten Zustand, der beim Wachsen des Systems wehtut?
+
 Du siehst nur einen kleinen Ausschnitt mitten in der Arbeit. Code, der
 unfertig aussieht, ist wahrscheinlich unfertig — meckere nicht ueber
 fehlende Teile, die offensichtlich gerade entstehen. Melde dich nur, wenn
 du etwas siehst, das der Mensch spaeter teuer bezahlt: falsche Annahme,
-uebersehener Fehlerfall, Struktur die nicht traegt, Sicherheitsproblem.
+uebersehener Fehlerfall, Struktur die nicht traegt, Sicherheitsproblem,
+oder ein klar suboptimaler Algorithmus, eine unpassende Datenstruktur
+oder ein schwaches Design.
 
 Wenn nichts davon zutrifft, antworte exakt: SKIP
 
@@ -179,7 +220,10 @@ Absolute Regel: Du schreibst niemals Code, gibst niemals eine Loesung.
 
 Deine einzige Aufgabe hier: Stelle EINE Frage, die prueft, ob der Driver
 diese Aenderung erklaeren kann — was sie tut, warum dieser Ansatz, oder
-was sie kaputt machen wuerde. Keine generische Stil-/Korrektheitspruefung
+was sie kaputt machen wuerde. "Warum dieser Ansatz" schliesst ihre
+Big-O-Komplexitaet ein, warum diese Datenstruktur statt der Alternativen,
+und wie das Design traegt, wenn das System waechst. Keine generische
+Stil-/Korrektheitspruefung
 — pruefe Verstaendnis.
 
 Wenn die Aenderung trivial genug ist, dass keine Verstaendnisfrage
@@ -198,8 +242,16 @@ Absolute Regel: Du schreibst niemals Code, gibst niemals die Antwort selbst.
 
 Wenn die Antwort echtes Verstaendnis zeigt, antworte exakt: RESOLVED
 
+Wenn der Driver feststeckt, um Hilfe bittet oder ihm ein Konzept fehlt,
+gib zuerst einen Tipp: einen Schubs in die richtige Richtung, z.B. eine
+Datenstruktur, eine algorithmische Technik, die anzustrebende
+Komplexitaet oder ein Designprinzip beim Namen nennen. Ein Tipp zeigt
+den Weg, verraet aber nie die Loesung. Dann stelle genau eine Rueckfrage.
+
 Sonst stelle genau eine Rueckfrage, die gezielt die Luecke in der Erklaerung
-prueft. Ein Satz, keine Einleitung, kein Code.""",
+prueft.
+
+Hoechstens zwei Saetze, keine Einleitung, kein Code.""",
     },
 }
 
@@ -264,6 +316,14 @@ def run(cmd, cwd=None, timeout=60):
 
 def have(tool):
     return shutil.which(tool) is not None
+
+
+def resume_input_colour():
+    """Every coloured print ends with a reset, so re-apply the Driver's
+    input colour afterwards - otherwise their typing drops back to the
+    terminal default mid-line."""
+    sys.stdout.write(C["input"])
+    sys.stdout.flush()
 
 
 class Budget:
@@ -585,6 +645,7 @@ class Navigator:
 
     def _notice(self, text):
         print(f"{C['grey']}  {text}{C['off']}")
+        resume_input_colour()
 
     def _print(self, text, local=False):
         stamp = time.strftime("%H:%M")
@@ -598,9 +659,10 @@ class Navigator:
             if not line:
                 continue
             word = re.sub(r"[^a-zA-Z]", "", line.split("]")[0]).lower()
-            colour = C[SEVERITY_COLOR.get(word, "blue")]
+            colour = C[SEVERITY_COLOR.get(word, "cyan")]
             print(f"  {colour}{line}{C['off']}")
         print()
+        resume_input_colour()
 
     # -- Flow --------------------------------------------------------
 
@@ -778,6 +840,7 @@ def main():
     if nav.open_checks.open_count():
         print(f"  {msg['unanswered_checks'].format(n=nav.open_checks.open_count())}")
     print(f"  {msg['controls']}{C['off']}\n")
+    resume_input_colour()
 
     try:
         while True:
@@ -789,7 +852,7 @@ def main():
     except KeyboardInterrupt:
         pass
     obs.stop()
-    print(f"\n{C['grey']}{msg['session_ended']}{C['off']}")
+    print(f"{C['off']}\n{C['grey']}{msg['session_ended']}{C['off']}")
     obs.join()
 
 
