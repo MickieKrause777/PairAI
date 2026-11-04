@@ -18,7 +18,8 @@ While it's running:
     ? question   consult the Navigator (Tips and facts, never code)
     ?            I'm stuck - each further ? gives a more concrete Tip (max 3)
     ?! question  start a fresh Consult
-    t <path>     set the active Ticket (t alone shows it, t - clears it)
+    t <path>     set the active Ticket - a .scratch/ file, or 't 42' for a
+                 GitHub issue (t alone shows it, t - clears it)
     other text   reply to whatever the Navigator said last
 
 Token-saving measures (in this order):
@@ -65,6 +66,7 @@ CONSULT_TOOLS = "Read,Grep,Glob"  # read-only; see docs/adr/0002
 CONSULT = "consult"  # the Consult's key among the open conversations
 MAX_TIP_LEVEL = 3  # one more step would be the solution
 TRACKER_FILE = "docs/agents/issue-tracker.md"  # declares where Tickets live
+EXIT_NOT_FOUND = 127  # run()'s exit code when the program isn't installed
 WATCH_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java"}
 IGNORE_PARTS = {
     ".git",
@@ -408,8 +410,15 @@ MSG = {
         "no_tracker": "(no ticket tracker configured - PairAI reads it from "
         "docs/agents/issue-tracker.md)",
         "ticket": "ticket: {title} ({path})",
-        "no_ticket": "(no active Ticket - set one with 't <path>')",
+        "ticket_unfetched": "ticket: {path}",
+        "no_ticket": "(no active Ticket - set one with 't {arg}')",
+        "ticket_arg": {"local": "<path>", "github": "<number>"},
+        "not_an_issue": "(GitHub Tickets are issue numbers, e.g. 't 42')",
         "no_ticket_file": "(no such Ticket file: {path})",
+        "no_issue": "(no such issue: #{n})",
+        "gh_missing": "(gh not found - install the GitHub CLI to use GitHub Tickets)",
+        "gh_auth": "(gh is not logged in - run 'gh auth login')",
+        "gh_failed": "(gh failed: {detail})",
     },
     "de": {
         "no_git": "Kein Git-Repo — der Navigator braucht Diffs.",
@@ -444,8 +453,16 @@ MSG = {
         "no_tracker": "(kein Ticket-Tracker konfiguriert - PairAI liest ihn "
         "aus docs/agents/issue-tracker.md)",
         "ticket": "Ticket: {title} ({path})",
-        "no_ticket": "(kein aktives Ticket - setze eins mit 't <pfad>')",
+        "ticket_unfetched": "Ticket: {path}",
+        "no_ticket": "(kein aktives Ticket - setze eins mit 't {arg}')",
+        "ticket_arg": {"local": "<pfad>", "github": "<nummer>"},
+        "not_an_issue": "(GitHub-Tickets sind Issue-Nummern, z. B. 't 42')",
         "no_ticket_file": "(keine solche Ticket-Datei: {path})",
+        "no_issue": "(kein solches Issue: #{n})",
+        "gh_missing": "(gh nicht gefunden - installiere die GitHub CLI, um "
+        "GitHub-Tickets zu nutzen)",
+        "gh_auth": "(gh ist nicht angemeldet - fuehre 'gh auth login' aus)",
+        "gh_failed": "(gh fehlgeschlagen: {detail})",
     },
 }
 
@@ -468,7 +485,9 @@ def run(cmd, cwd=None, timeout=60, input=None):
             check=False,
         )
         return r.returncode, r.stdout, r.stderr
-    except (subprocess.TimeoutExpired, FileNotFoundError):
+    except FileNotFoundError:
+        return EXIT_NOT_FOUND, "", f"{cmd[0]}: command not found"
+    except subprocess.TimeoutExpired:
         return 1, "", ""
 
 
@@ -551,17 +570,37 @@ def build_project_context(root, adr_budget=PROJECT_CONTEXT_BUDGET):
 
 def read_tracker(root):
     """Where this repo's Tickets live, as declared by the heading of its
-    docs/agents/issue-tracker.md: "local" for `.scratch/` files, or None
-    when nothing is declared. PairAI never guesses (see docs/adr/0003)."""
+    docs/agents/issue-tracker.md: "github" for GitHub issues, "local" for
+    `.scratch/` files, or None when nothing is declared. PairAI never
+    guesses (see docs/adr/0003)."""
     path = root / TRACKER_FILE
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return None
     heading = re.search(r"^#\s+Issue tracker:\s*(.+)$", text, re.MULTILINE)
-    if heading and "local" in heading.group(1).lower():
+    kind = heading.group(1).lower() if heading else ""
+    if "github" in kind:
+        return "github"
+    if "local" in kind:
         return "local"
     return None
+
+
+def _issue_text(issue):
+    """A GitHub issue as markdown: title, body, then its comments."""
+    lines = [f"# {issue['title']}", "", *(issue.get("body") or "").splitlines()]
+    comments = issue.get("comments") or []
+    if comments:
+        lines += ["", "## Comments"]
+    for comment in comments:
+        author = (comment.get("author") or {}).get("login", "?")
+        lines += ["", f"{author}:", *(comment.get("body") or "").splitlines()]
+    return "\n".join(lines)
+
+
+class TicketError(Exception):
+    """The Ticket could not be loaded; the message is ready for the Driver."""
 
 
 @dataclass
@@ -639,7 +678,15 @@ class OpenChecks:
 
 class Navigator:
     def __init__(
-        self, root, model, budget, quiet_lint, lang, idle_seconds, llm_runner=None
+        self,
+        root,
+        model,
+        budget,
+        quiet_lint,
+        lang,
+        idle_seconds,
+        llm_runner=None,
+        gh_runner=None,
     ):
         self.root = Path(root).resolve()
         self.model = model
@@ -649,6 +696,7 @@ class Navigator:
         self.msg = MSG[lang]
         self.idle_seconds = idle_seconds
         self.llm_runner = llm_runner or run
+        self.gh_runner = gh_runner or run
         self.seen = set()  # hashes of diffs already reviewed
         self.raised = set()  # finding keys already shown this session
         self.diff_sizes = deque(maxlen=20)  # rolling diff-size baseline
@@ -661,7 +709,10 @@ class Navigator:
         self._tip_level = 0  # highest Tip level given in this Consult
         self.tracker = read_tracker(self.root)
         self._ticket_file = self.root / ".review" / "ticket.json"
-        self.ticket = self._load_ticket()  # repo-relative path of the active Ticket
+        # The active Ticket: a repo-relative path for local Tickets, "#42"
+        # for GitHub ones, whose last fetched copy is kept in _issue.
+        self.ticket = self._load_ticket()
+        self._issue = None
         # When the Navigator last spoke in each conversation ("consult" or a
         # Finding uid), so plain text goes to the latest one (LIFO).
         # Session-only: Findings carried over from an earlier run count as
@@ -864,6 +915,10 @@ class Navigator:
     def greet(self):
         """The startup banner: what is being watched, with which context."""
         msg = self.msg
+        # Fetched before printing, so a gh notice can't break the banner.
+        issue_error = None
+        if self.tracker == "github" and self.ticket:
+            issue_error = self._refresh_issue()
         info = msg["info"].format(
             idle=self.idle_seconds, budget=self.budget.limit, model=self.model
         )
@@ -878,6 +933,8 @@ class Navigator:
         if self.tracker is None:
             print(f"  {msg['no_tracker']}")
         else:
+            if issue_error:
+                print(f"  {issue_error}")
             print(f"  {self._ticket_line()}")
         print(f"  {msg['controls']}{C['off']}\n")
         resume_input_colour()
@@ -1062,13 +1119,24 @@ class Navigator:
     # -- Ticket ------------------------------------------------------
 
     def ticket_command(self, arg):
-        """'t <path>' sets the active Ticket, 't -' clears it and 't'
-        alone shows it."""
+        """'t <path>' (local) or 't 42' (GitHub) sets the active Ticket,
+        't -' clears it and 't' alone shows it."""
         if self.tracker is None:
             self._notice(self.msg["no_tracker"])
             return
         if arg == "-":
             self._save_ticket(None)
+        elif arg and self.tracker == "github":
+            if not re.fullmatch(r"#?\d+", arg):
+                self._notice(self.msg["not_an_issue"])
+                return
+            number = int(arg.lstrip("#"))
+            try:
+                self._issue = self._fetch_issue(number)
+            except TicketError as e:
+                self._notice(str(e))
+                return
+            self._save_ticket(f"#{number}")
         elif arg:
             path = self._ticket_path(arg)
             if path is None:
@@ -1090,20 +1158,35 @@ class Navigator:
             return None
 
     def _load_ticket(self):
+        """The Ticket saved for this repo's tracker, if any: a GitHub issue
+        number is stored as {"issue": 42}, a local Ticket as {"path": ...}."""
         try:
-            return json.loads(self._ticket_file.read_text(encoding="utf-8"))["path"]
-        except (OSError, json.JSONDecodeError, KeyError, TypeError):
+            saved = json.loads(self._ticket_file.read_text(encoding="utf-8"))
+            if self.tracker == "github":
+                return f"#{int(saved['issue'])}" if saved.get("issue") else None
+            return saved.get("path")
+        except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError):
             return None
 
-    def _save_ticket(self, path):
+    def _save_ticket(self, ticket):
         """Set the active Ticket and remember it across restarts."""
-        self.ticket = path
+        self.ticket = ticket
+        if self.tracker == "github":
+            saved = {"issue": int(ticket.lstrip("#")) if ticket else None}
+        else:
+            saved = {"path": ticket}
         self._ticket_file.parent.mkdir(parents=True, exist_ok=True)
-        self._ticket_file.write_text(json.dumps({"path": path}), encoding="utf-8")
+        self._ticket_file.write_text(json.dumps(saved), encoding="utf-8")
 
     def _ticket_line(self):
         if not self.ticket:
-            return self.msg["no_ticket"]
+            arg = self.msg["ticket_arg"][self.tracker]
+            return self.msg["no_ticket"].format(arg=arg)
+        if self.tracker == "github":
+            if not self._issue:  # no fetch has come through yet
+                return self.msg["ticket_unfetched"].format(path=self.ticket)
+            title = self._issue["title"]
+            return self.msg["ticket"].format(title=title, path=self.ticket)
         try:
             text = (self.root / self.ticket).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
@@ -1113,29 +1196,93 @@ class Navigator:
         return self.msg["ticket"].format(title=name, path=self.ticket)
 
     def _ticket_context(self):
-        """The active Ticket plus its feature's spec.md, as separate parts
-        sharing one line budget: the Ticket comes first, the spec gets
-        whatever is left."""
+        """The active Ticket plus its spec, as separate parts sharing one
+        line budget: the Ticket comes first, the spec gets whatever is
+        left."""
         if not self.ticket:
             return []
-        path = self.root / self.ticket
+        if self.tracker == "github":
+            # Re-fetched so new comments count; if gh fails, the last
+            # copy that came through is still better than nothing.
+            error = self._refresh_issue()
+            if error:
+                self._notice(error)
+            sources = self._issue["parts"] if self._issue else []
+        else:
+            path = self.root / self.ticket
+            sources = []
+            for label, file in (
+                (f"Ticket ({self.ticket})", path),
+                ("Spec", path.parent.parent / "spec.md"),
+            ):
+                try:
+                    sources.append((label, file.read_text(encoding="utf-8")))
+                except (OSError, UnicodeDecodeError):
+                    continue
         budget = TICKET_CONTEXT_BUDGET
         parts = []
-        for label, file in (
-            (f"Ticket ({self.ticket})", path),
-            ("Spec", path.parent.parent / "spec.md"),
-        ):
+        for label, text in sources:
             if budget <= 0:
                 break
-            try:
-                lines = file.read_text(encoding="utf-8").splitlines()
-            except (OSError, UnicodeDecodeError):
-                continue
+            lines = text.splitlines()
             if len(lines) > budget:
                 lines = lines[:budget] + ["... (truncated)"]
             budget -= len(lines)
             parts.append(f"--- {label} ---\n" + "\n".join(lines) + "\n")
         return parts
+
+    def _refresh_issue(self):
+        """Fetch the active GitHub Ticket again. On failure the last copy
+        stays and the reason is returned, ready for the Driver."""
+        try:
+            self._issue = self._fetch_issue(int(self.ticket.lstrip("#")))
+        except TicketError as e:
+            return str(e)
+        return None
+
+    def _fetch_issue(self, number):
+        """GitHub issue `number` with its comments, plus its parent spec
+        issue, as {"title", "parts": [(label, text), ...]}. The parent is
+        the native sub-issue parent, or else the issue a `Part of #N` line
+        in the body names."""
+        issue = self._gh_issue(number, "title,body,comments,parent")
+        parts = [(f"Ticket (#{number})", _issue_text(issue))]
+        if issue.get("parent"):
+            parent = issue["parent"]["number"]
+        else:
+            part_of = re.search(
+                r"part of #(\d+)", issue.get("body") or "", re.IGNORECASE
+            )
+            parent = int(part_of.group(1)) if part_of else None
+        if parent:
+            # The Ticket is what matters most: a spec that can't be
+            # fetched (a typo in `Part of`, a deleted issue) costs only
+            # the spec.
+            try:
+                spec = self._gh_issue(parent, "title,body")
+                parts.append((f"Spec (#{parent})", _issue_text(spec)))
+            except TicketError:
+                pass
+        return {"title": issue["title"], "parts": parts}
+
+    def _gh_issue(self, number, fields):
+        code, out, err = self.gh_runner(
+            ["gh", "issue", "view", str(number), "--json", fields],
+            cwd=self.root,
+            timeout=30,
+        )
+        if code == EXIT_NOT_FOUND:
+            raise TicketError(self.msg["gh_missing"])
+        # gh points at `gh auth login` both when no account is set up and
+        # when the stored token was rejected.
+        if "gh auth login" in err:
+            raise TicketError(self.msg["gh_auth"])
+        if "Could not resolve to an issue" in err:
+            raise TicketError(self.msg["no_issue"].format(n=number))
+        if code != 0:
+            detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
+            raise TicketError(self.msg["gh_failed"].format(detail=detail))
+        return json.loads(out)
 
     def _mark_spoken(self, conversation):
         self._turn += 1

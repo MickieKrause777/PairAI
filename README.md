@@ -45,7 +45,7 @@ While it's running:
 | `? <question>` + `Enter` | **Consult** - ask the Navigator something directly |
 | `?` + `Enter` | "I'm stuck" - get a Tip; each further `?` gets a more concrete one (up to 3) |
 | `?! <question>` + `Enter` | start a fresh Consult (`?!` alone just ends the current one) |
-| `t <path>` + `Enter` | set the **Ticket** you're working on (`t` shows it, `t -` clears it) |
+| `t <path>` / `t 42` + `Enter` | set the **Ticket** you're working on: a local file or a GitHub issue (`t` shows it, `t -` clears it) |
 | any other text + `Enter` | reply to whatever the Navigator said last - see below |
 | `Ctrl-C` | quit |
 
@@ -117,6 +117,23 @@ each time, so a comment you just added to the Ticket is seen in your next
 question. `t` shows the active Ticket, `t -` clears it, and your choice
 survives a restart (`.review/ticket.json`). Startup shows the active
 Ticket too.
+
+For tickets on GitHub (the tracker file's heading says `GitHub`), set the
+Ticket by issue number:
+
+```
+t 42
+```
+
+PairAI fetches the issue with its comments through the
+[GitHub CLI](https://cli.github.com/) (`gh`, logged in with
+`gh auth login`), plus its spec: the issue's parent when it is a
+sub-issue, otherwise the issue a `Part of #N` line in its body names.
+Same 300-line budget, issue first. It's fetched again before every
+Consult, so a comment just added on GitHub counts. If `gh` is missing,
+not logged in or doesn't know the issue, you get a one-line notice and
+the previous Ticket stays; if a fetch fails mid-session, the Consult
+uses the last copy that came through.
 
 **Replying in plain text.** Text without a prefix goes to whatever the
 Navigator spoke in last: the newest open Finding, or the active Consult.
