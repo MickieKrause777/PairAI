@@ -1,7 +1,7 @@
 # PairAI
 
 A pair-programming companion that sits beside you while you code. You're the
-**Driver** — you hold the keyboard. `pairai` is the **Navigator**: it never
+**Driver** - you hold the keyboard. `pairai` is the **Navigator**: it never
 writes a line of code, only asks questions, and only when it's actually
 worth interrupting you for.
 
@@ -24,7 +24,7 @@ pipx install git+https://github.com/MickieKrause777/PairAI
 ```
 
 You also need the [Claude Code CLI](https://claude.com/claude-code)
-(`claude`) on your `PATH` — that's what the Navigator calls to generate its
+(`claude`) on your `PATH` - that's what the Navigator calls to generate its
 questions.
 
 ## Run it
@@ -33,14 +33,14 @@ questions.
 pairai .
 ```
 
-Point it at any git repo — not just this one (see [Using it on other
+Point it at any git repo - not just this one (see [Using it on other
 repositories](#using-it-on-other-repositories) below).
 
 While it's running:
 
 | Key | Effect |
 |---|---|
-| `Enter` | **Ask** — review whatever's changed, right now |
+| `Enter` | **Ask** - review whatever's changed, right now |
 | `a` + `Enter` | flag your last change as AI-assisted, then review it |
 | `? <question>` + `Enter` | **Consult** - ask the Navigator something directly |
 | `?` + `Enter` | "I'm stuck" - get a Tip; each further `?` gets a more concrete one (up to 3) |
@@ -49,17 +49,17 @@ While it's running:
 | any other text + `Enter` | reply to whatever the Navigator said last - see below |
 | `Ctrl-C` | quit |
 
-It also speaks up on its own after a pause — see **Nudge** below.
+It also speaks up on its own after a pause - see **Nudge** below.
 
 ## How it works
 
 **Two ways a review gets triggered:**
 
-- **Nudge** — passive. If you stop typing for `--idle` seconds (default 8),
+- **Nudge** - passive. If you stop typing for `--idle` seconds (default 8),
   the Navigator looks at your unstaged `git diff` and reviews it
-  automatically. This is the "senior dev glancing over" behavior — it
+  automatically. This is the "senior dev glancing over" behavior - it
   catches things even when you don't think to ask.
-- **Ask** — on demand. Press `Enter` in the Navigator's terminal and it
+- **Ask** - on demand. Press `Enter` in the Navigator's terminal and it
   reviews immediately, skipping the idle wait *and* the hourly budget below.
   You asked directly, so it's not throttled.
 
@@ -172,15 +172,15 @@ conversation is active.
 
 **Before any LLM call, two free/local checks run first:**
 
-1. `ruff` / `mypy`, if installed — catches mechanical issues for nothing.
-2. Dedupe — the exact same diff is never sent twice.
+1. `ruff` / `mypy`, if installed - catches mechanical issues for nothing.
+2. Dedupe - the exact same diff is never sent twice.
 
 **Flagged changes.** A diff gets treated differently if it looks
-AI-generated — either because you marked it with `a` + `Enter`, or because
+AI-generated - either because you marked it with `a` + `Enter`, or because
 it's unusually large compared to your normal edit size (more than 3× your
 recent rolling average, and at least 40 changed lines). Flagged diffs get a
 different prompt: instead of a normal review, the Navigator asks one
-question meant to test whether *you* can explain the change — what it does,
+question meant to test whether *you* can explain the change - what it does,
 why this approach, what would break it. The point isn't to review the
 code's correctness, it's to check you actually understand code before it
 becomes yours.
@@ -188,7 +188,7 @@ becomes yours.
 **The rule that never bends:** the Navigator never writes code. No
 snippets, no corrected lines, no solution in prose that just needs typing
 out. It can point at a spot, ask what happens in a specific case, name a
-concept, or raise a trade-off — that's the ceiling. This isn't just a
+concept, or raise a trade-off - that's the ceiling. This isn't just a
 prompt instruction: reviews run with every Claude tool disabled and a
 Consult only gets read-only tools, so the Navigator technically can't edit
 a file or run a command (see
@@ -197,7 +197,7 @@ a file or run a command (see
 **Findings and Weaknesses.** Each thing the Navigator flags is a *Finding*.
 Findings are tracked across sessions in `.review/history.json` (inside the
 repo you're running it on); once the same kind of Finding recurs three
-times, it's promoted into `.review/weaknesses.md` as a **Weakness** —
+times, it's promoted into `.review/weaknesses.md` as a **Weakness** -
 recurring patterns you're told about proactively at startup ("watching
 for: ...") and that get checked first on every future review. Consults
 feed the same list: each answer names the concept it was about (hidden
@@ -224,7 +224,7 @@ pairai [path] [options]
 
 ## Using it on other repositories
 
-`pairai` isn't tied to this project. It only needs `<path>/.git` to exist —
+`pairai` isn't tied to this project. It only needs `<path>/.git` to exist -
 point it anywhere:
 
 ```
@@ -235,22 +235,22 @@ cd ~/some-other-project && pairai .
 
 All of its memory (`.review/history.json`, `.review/weaknesses.md`,
 `.review/ticket.json`, `.review/consults.json`) is
-written *inside the repo you point it at*, not here — so each repo builds
+written *inside the repo you point it at*, not here - so each repo builds
 its own independent Weakness history, and you'll want a `.review/` entry in
 that repo's `.gitignore` too (this repo already ignores its own).
 
 ## Why the Claude CLI, not a fully local model
 
 Right now the Navigator calls the hosted `claude` CLI rather than a local
-model runtime (Ollama, etc.) — see
+model runtime (Ollama, etc.) - see
 [`docs/adr/0001-cloud-claude-cli-backend.md`](docs/adr/0001-cloud-claude-cli-backend.md)
 for why, and the condition under which that gets revisited.
 
 ## More
 
-- [`CONTEXT.md`](CONTEXT.md) — the project's glossary (Driver, Navigator,
+- [`CONTEXT.md`](CONTEXT.md) - the project's glossary (Driver, Navigator,
   Nudge, Ask, Finding, Weakness, ...)
-- [`docs/adr/`](docs/adr/) — architectural decisions and why they were made
+- [`docs/adr/`](docs/adr/) - architectural decisions and why they were made
 
 ## License
 
