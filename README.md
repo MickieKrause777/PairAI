@@ -96,8 +96,17 @@ never counts against the hourly budget.
 A Consult is a conversation, not a one-off: the Navigator remembers what
 you already asked and the Tips it gave, and sees your diff again whenever
 it has changed. Further `? <question>`s continue it. If it goes in circles,
-`?! <question>` starts a fresh one. For now a Consult lasts until you quit
-PairAI.
+`?! <question>` starts a fresh one.
+
+Each Ticket (see below) has its own Consult, and it survives a restart:
+quit tonight, start PairAI on the same Ticket tomorrow, and startup says
+`Consult continues at Tip 2/3`; your next question or plain reply picks
+up the conversation where it left off, at the same Tip level. Switch to
+another Ticket and you're in that Ticket's Consult (or a new one); switch
+back and the first one continues. `?!` throws away only the active
+Ticket's Consult. Without a Ticket, a Consult lasts until you quit. If
+Claude no longer has the stored conversation (the CLI prunes old ones),
+PairAI says so and starts a fresh Consult at level 1.
 
 **Ticket - what you're building.** If you plan your work as tickets, the
 Navigator can know the goal, not just the diff. PairAI reads where your
@@ -222,7 +231,7 @@ cd ~/some-other-project && pairai .
 ```
 
 All of its memory (`.review/history.json`, `.review/weaknesses.md`,
-`.review/ticket.json`) is
+`.review/ticket.json`, `.review/consults.json`) is
 written *inside the repo you point it at*, not here — so each repo builds
 its own independent Weakness history, and you'll want a `.review/` entry in
 that repo's `.gitignore` too (this repo already ignores its own).

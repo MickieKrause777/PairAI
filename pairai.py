@@ -41,7 +41,7 @@ import sys
 import time
 import uuid
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from threading import Timer
 
@@ -66,6 +66,8 @@ WEAKNESS_PROMOTE_THRESHOLD = 3  # ...gets treated as a Flagged (likely AI) chang
 CONSULT_TOOLS = "Read,Grep,Glob"  # read-only; see docs/adr/0002
 CONSULT = "consult"  # the Consult's key among the open conversations
 MAX_TIP_LEVEL = 3  # one more step would be the solution
+# What `claude -p --resume <id>` prints (stderr, exit 1) for an unknown id.
+SESSION_GONE = "No conversation found with session ID"
 TRACKER_FILE = "docs/agents/issue-tracker.md"  # declares where Tickets live
 EXIT_NOT_FOUND = 127  # run()'s exit code when the program isn't installed
 WATCH_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java"}
@@ -432,6 +434,9 @@ MSG = {
         "check_resolved": "(understanding check resolved)",
         "check_unresolved": "(understanding check closed — still unclear, worth revisiting)",
         "consult_reset": "(next question starts a new Consult)",
+        "consult_continues": "(Consult continues{at} - '?!' starts a fresh one)",
+        "consult_at": " at {tip}",
+        "consult_gone": "(the stored Consult is gone - starting a fresh one)",
         "no_tracker": "(no ticket tracker configured - PairAI reads it from "
         "docs/agents/issue-tracker.md)",
         "ticket": "ticket: {title} ({path}){source}",
@@ -479,6 +484,9 @@ MSG = {
         "check_resolved": "(Verstaendnisfrage geklaert)",
         "check_unresolved": "(Verstaendnisfrage abgeschlossen — noch unklar, lohnt einen Blick)",
         "consult_reset": "(die naechste Frage startet einen neuen Consult)",
+        "consult_continues": "(Consult geht weiter{at} - '?!' startet einen neuen)",
+        "consult_at": " bei {tip}",
+        "consult_gone": "(der gespeicherte Consult ist nicht mehr da - ein neuer startet)",
         "no_tracker": "(kein Ticket-Tracker konfiguriert - PairAI liest ihn "
         "aus docs/agents/issue-tracker.md)",
         "ticket": "Ticket: {title} ({path}){source}",
@@ -726,6 +734,61 @@ class OpenChecks:
         return sum(1 for e in self.items if e.flagged and not e.resolved)
 
 
+@dataclass
+class Consult:
+    """One Consult: the Claude CLI session it runs in and the highest Tip
+    level given so far. What the session saw last is session-only, so the
+    first turn after a restart sends the diff and Ticket again."""
+
+    session: str
+    level: int = 0
+    diff: str = ""  # the diff the session saw last
+    ticket: list = field(default_factory=list)  # the Ticket parts it saw last
+
+
+class Consults:
+    """One Consult per Ticket. A Ticket's Consult (session id and Tip
+    level) persists across restarts; the one without a Ticket (key None)
+    lasts only as long as this session."""
+
+    def __init__(self, root):
+        self.path = root / ".review" / "consults.json"
+        self.items = self._load()
+
+    def _load(self):
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            return {
+                ticket: Consult(session=str(e["session"]), level=int(e["level"]))
+                for ticket, e in raw.items()
+            }
+        # A missing or garbled file (ValueError covers bad JSON) means no
+        # stored Consults: the next one simply starts fresh.
+        except (OSError, ValueError, AttributeError, KeyError, TypeError):
+            return {}
+
+    def _save(self):
+        persisted = {
+            ticket: {"session": c.session, "level": c.level}
+            for ticket, c in self.items.items()
+            if ticket is not None
+        }
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(persisted, indent=2), encoding="utf-8")
+
+    def get(self, ticket):
+        return self.items.get(ticket)
+
+    def put(self, ticket, consult):
+        self.items[ticket] = consult
+        if ticket is not None:
+            self._save()
+
+    def drop(self, ticket):
+        if self.items.pop(ticket, None) is not None and ticket is not None:
+            self._save()
+
+
 # ---------------------------------------------------------------- Navigator
 
 
@@ -756,10 +819,7 @@ class Navigator:
         self.weaknesses = self._load_weaknesses()
         self.history = self._load_history()
         self.open_checks = OpenChecks(self.root)
-        self.consult_session = None  # Claude CLI session id of the active Consult
-        self._consult_diff = None  # the diff that session saw last
-        self._consult_ticket = []  # the Ticket and spec that session saw last
-        self._tip_level = 0  # highest Tip level given in this Consult
+        self.consults = Consults(self.root)  # the active one is the Ticket's
         self.tracker = read_tracker(self.root)
         self._ticket_file = self.root / ".review" / "ticket.json"
         # The active Ticket: a repo-relative path for local Tickets, "#42"
@@ -999,6 +1059,13 @@ class Navigator:
             if issue_error:
                 print(f"  {issue_error}")
             print(f"  {self._ticket_line()}")
+        stored = self.consults.get(self.ticket) if self.ticket else None
+        if stored:
+            at = ""
+            if stored.level:
+                tip = msg["tip"].format(n=stored.level, max=MAX_TIP_LEVEL)
+                at = msg["consult_at"].format(tip=tip)
+            print(f"  {msg['consult_continues'].format(at=at)}")
         print(f"  {msg['controls']}{C['off']}\n")
         resume_input_colour()
 
@@ -1110,40 +1177,57 @@ class Navigator:
         self._print(verdict)
 
     def consult(self, question):
-        """A free question in the Consult. If it boils down to "how do I
-        solve this?", the Navigator treats it as being stuck and answers at
-        the current level - without escalating, since only the model can
-        tell what kind of question it is."""
-        level = max(self._tip_level, 1)
-        self._consult(f"Current Tip level: {level}.\nThe Driver asks:\n{question}\n")
+        """A free question in the active Ticket's Consult."""
+        self._consult(self._ticket_context(), question)
 
     def stuck(self):
-        """'?' alone - the Driver is stuck. Each one escalates the Tip a
-        level; PairAI, not the model, tracks the level."""
-        if self._tip_level >= MAX_TIP_LEVEL:
-            self._mark_spoken(CONSULT)  # the approach it asks for goes here
-            self._print(self.msg["no_more_tips"], tag=self.msg["tag_consult"])
-            return
-        level = self._tip_level + 1
-        tip = self.msg["tip"].format(n=level, max=MAX_TIP_LEVEL)
-        tag = f"{self.msg['tag_consult']} · {tip}"
-        if self._consult(f"The Driver is stuck. Give a level {level} Tip.\n", tag):
-            self._tip_level = level
+        """'?' alone - the Driver is stuck and wants the next Tip."""
+        self._consult(self._ticket_context(), None)
 
-    def _consult(self, message, tag=None):
-        """One turn of the Consult - the Driver asked the Navigator something
-        directly. Never counts against the hourly budget, same principle as
-        Ask. The Navigator may read and search the repo, but nothing more.
-        The first call starts a Claude CLI session with the full context;
-        follow-ups resume it and only add the diff once it has changed.
-        Returns whether the Navigator answered."""
+    def fresh_consult(self, question):
+        """'?!' - discard the active Ticket's Consult, stored one included;
+        a question starts the new one right away."""
+        ticket = self._ticket_context()
+        self.consults.drop(self.ticket)
+        if question:
+            self._consult(ticket, question)
+        else:
+            self._notice(self.msg["consult_reset"])
+
+    def _consult(self, ticket, question):
+        """One turn of the active Ticket's Consult - the Driver asked the
+        Navigator something directly (`question`), or is stuck (None).
+        Being stuck escalates the Tip a level; PairAI, not the model,
+        tracks the level. A question that boils down to "how do I solve
+        this?" is answered at the current level without escalating, since
+        only the model can tell what kind of question it is.
+        Never counts against the hourly budget, same principle as Ask. The
+        Navigator may read and search the repo, but nothing more. The first
+        call starts a Claude CLI session with the full context; follow-ups
+        resume it and only add the diff and Ticket parts once they changed."""
+        current = self.consults.get(self.ticket)
+        level = current.level if current else 0
+        if question is None:
+            if level >= MAX_TIP_LEVEL:
+                self._mark_spoken(CONSULT)  # the approach it asks for goes here
+                self._print(self.msg["no_more_tips"], tag=self.msg["tag_consult"])
+                return
+            level += 1
+            message = f"The Driver is stuck. Give a level {level} Tip.\n"
+            tip = self.msg["tip"].format(n=level, max=MAX_TIP_LEVEL)
+            tag = f"{self.msg['tag_consult']} · {tip}"
+        else:
+            message = (
+                f"Current Tip level: {max(level, 1)}.\nThe Driver asks:\n{question}\n"
+            )
+            tag = self.msg["tag_consult"]
         system_prompt = SYSTEM_PROMPTS[self.lang]["consult"]
         prompt = ""
         diff = self._diff()
-        if self.consult_session:
-            session_id = self.consult_session
+        if current:
+            session_id = current.session
             session = ("--resume", session_id)
-            if diff and diff != self._consult_diff:
+            if diff and diff != current.diff:
                 prompt += f"Current changes:\n\n```diff\n{diff}\n```\n\n"
         else:
             session_id = str(uuid.uuid4())
@@ -1157,10 +1241,9 @@ class Navigator:
                 project = build_project_context(self.root)
                 if project:
                     prompt += "--- Project context ---\n" + project + "\n\n"
-        # Re-read every time, so edits to the Ticket or spec show up, but
-        # only send the parts this session hasn't seen yet.
-        ticket = self._ticket_context()
-        seen = self._consult_ticket if self.consult_session else []
+        # The Ticket is re-read every time, so edits to it or the spec show
+        # up, but only the parts this session hasn't seen yet are sent.
+        seen = current.ticket if current else []
         fresh = [part for part in ticket if part not in seen]
         if fresh:
             prompt += "\n\n".join(fresh) + "\n\n"
@@ -1168,16 +1251,21 @@ class Navigator:
         code, out, err = self._call_claude(
             prompt, system_prompt, timeout=180, tools=CONSULT_TOOLS, session=session
         )
+        if current and code != 0 and SESSION_GONE in err:
+            # The CLI no longer has the session (it prunes old ones), so
+            # the Consult starts over: new session, full context, level 1.
+            self.consults.drop(self.ticket)
+            self._notice(self.msg["consult_gone"])
+            return self._consult(ticket, question)
         if code != 0:
             detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
             self._notice(f"[error] claude: {detail}")
-            return False
-        self.consult_session = session_id
-        self._consult_diff = diff
-        self._consult_ticket = ticket
+            return
+        current = current or Consult(session=session_id)
+        current.level, current.diff, current.ticket = level, diff, ticket
+        self.consults.put(self.ticket, current)
         self._mark_spoken(CONSULT)
-        self._print(out.strip(), tag=tag or self.msg["tag_consult"])
-        return True
+        self._print(out.strip(), tag=tag)
 
     # -- Ticket ------------------------------------------------------
 
@@ -1417,7 +1505,7 @@ class Navigator:
     def _consult_spoke_last(self):
         """Is the active Consult, rather than an open Finding, the
         conversation the Navigator spoke in last?"""
-        if not self.consult_session:
+        if not self.consults.get(self.ticket):
             return False
         finding = self.open_checks.active()
         if finding is None:
@@ -1437,12 +1525,7 @@ class Navigator:
         elif text == "t" or text.startswith("t "):
             self.ticket_command(text[1:].strip())
         elif text.startswith("?!"):
-            self.consult_session = None
-            self._tip_level = 0
-            if text[2:].strip():
-                self.consult(text[2:].strip())
-            else:
-                self._notice(self.msg["consult_reset"])
+            self.fresh_consult(text[2:].strip())
         elif text == "?":
             self.stuck()
         elif text.startswith("?"):
