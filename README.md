@@ -42,6 +42,7 @@ While it's running:
 |---|---|
 | `Enter` | **Ask** — review whatever's changed, right now |
 | `a` + `Enter` | flag your last change as AI-assisted, then review it |
+| `? <question>` + `Enter` | **Consult** - ask the Navigator something directly |
 | `Ctrl-C` | quit |
 
 It also speaks up on its own after a pause — see **Nudge** below.
@@ -57,6 +58,23 @@ It also speaks up on its own after a pause — see **Nudge** below.
 - **Ask** — on demand. Press `Enter` in the Navigator's terminal and it
   reviews immediately, skipping the idle wait *and* the hourly budget below.
   You asked directly, so it's not throttled.
+
+**Consult - when you're the one with the question.** Type `?` followed by
+your question. What you get back depends on what you asked:
+
+- **A fact** ("what does `zip` do with inputs of different length?") is
+  answered directly, with a pointer to the docs where useful.
+- **A request for the solution** ("how do I make this fast?") is not
+  answered. You get a Tip instead: a counter-question or the spot worth
+  looking at.
+- **Your own approach** ("I'd turn `items` into a set once, then loop -
+  does that hold?") gets checked for complexity, data structures, design
+  and best practices. If it has a weak spot you get a question that leads
+  you there; if it's sound, a one-line confirmation.
+
+The Navigator sees your current changes and the project context, and may
+read and search the repo to answer, but it can't edit anything. A Consult
+never counts against the hourly budget.
 
 **Before any LLM call, two free/local checks run first:**
 
@@ -77,8 +95,9 @@ becomes yours.
 snippets, no corrected lines, no solution in prose that just needs typing
 out. It can point at a spot, ask what happens in a specific case, name a
 concept, or raise a trade-off — that's the ceiling. This isn't just a
-prompt instruction: reviews run with every Claude tool disabled, so the
-Navigator technically can't edit a file or run a command (see
+prompt instruction: reviews run with every Claude tool disabled and a
+Consult only gets read-only tools, so the Navigator technically can't edit
+a file or run a command (see
 [`docs/adr/0002-enforce-tool-permissions-at-cli-level.md`](docs/adr/0002-enforce-tool-permissions-at-cli-level.md)).
 
 **Findings and Weaknesses.** Each thing the Navigator flags is a *Finding*.

@@ -17,7 +17,7 @@ A single flagged observation the Navigator raises about the Driver's code — on
 _Avoid_: Issue, comment, suggestion (suggestion implies a proposed fix, which the Navigator never gives)
 
 **Tip**:
-A nudge the Navigator gives when the Driver is stuck or asks for help in a reply - naming a data structure, technique, complexity target or design principle - that points the way without handing over the solution.
+A nudge the Navigator gives when the Driver is stuck or asks for help, in a reply or a Consult - a counter-question, a spot worth looking at, or naming a data structure, technique, complexity target or design principle - that points the way without handing over the solution.
 _Avoid_: hint, answer, fix
 
 **Severity**:
@@ -30,6 +30,10 @@ _Avoid_: notification, alert
 **Ask**:
 An on-demand review the Driver explicitly triggers, right when they want feedback, independent of any pause.
 _Avoid_: request, trigger
+
+**Consult**:
+The Driver asking the Navigator something directly - a factual question, a request for help when stuck, or an own approach to check. The Navigator answers facts directly and otherwise gives Tips and questions, never code and never the solution.
+_Avoid_: chat, help, mentor (the Navigator is the only AI role)
 
 **Weakness**:
 A Finding pattern that has recurred across multiple sessions, promoted from one-off into the Driver's persistent, automatically-maintained learning history.

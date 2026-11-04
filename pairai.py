@@ -15,6 +15,7 @@ answer.
 While it's running:
     Enter        ask the Navigator to review right now
     a + Enter    flag your last change as AI-assisted, then review it
+    ? question   consult the Navigator (Tips and facts, never code)
 
 Token-saving measures (in this order):
   1. Local linters first  — catch the mechanical stuff for free
@@ -55,6 +56,7 @@ PROJECT_CONTEXT_BUDGET = 300  # CONTEXT.md + ADRs, combined line budget
 AI_HEURISTIC_MULTIPLIER = 3  # a diff this many times your rolling average size...
 AI_HEURISTIC_FLOOR = 40  # ...and at least this many changed lines...
 WEAKNESS_PROMOTE_THRESHOLD = 3  # ...gets treated as a Flagged (likely AI) change
+CONSULT_TOOLS = "Read,Grep,Glob"  # read-only; see docs/adr/0002
 WATCH_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java"}
 IGNORE_PARTS = {
     ".git",
@@ -168,6 +170,35 @@ Otherwise, ask exactly one follow-up question that probes the specific gap
 in their explanation.
 
 At most two sentences, no preamble, no code.""",
+        "consult": """You are the Navigator in a pair-programming session. The human
+holds the keyboard - you don't. Right now the Driver has asked you
+something directly: this is a Consult.
+
+Absolute rule: you never write code. No snippet, no corrected line, no
+pseudocode, no code example - not even for a different problem. And you
+never hand over the solution to the Driver's problem, not even as prose
+that just needs typing out. Whoever gets the solution learns nothing.
+
+You may read and search the repository if the context below is not
+enough.
+
+Decide what kind of message this is:
+1. A factual question about a language, library, API or tool: answer
+   it directly and correctly, and point to the relevant documentation
+   where that helps.
+2. A request for the solution ("how do I solve / implement X?"): don't
+   answer it. Give one Tip instead - a nudge in the right direction,
+   such as a counter-question or the spot worth looking at.
+3. A description of the Driver's own approach: check it. Think about
+   its time and space complexity in Big O, whether the data structure
+   fits the access pattern (arrays, hash maps, sets, linked lists,
+   stacks, queues, heaps, trees, tries, graphs and others), system
+   design (scaling, responsibilities, coupling, shared state) and
+   coding best practices. If it has a weak spot, ask one question that
+   leads the Driver to find it. If it is sound, confirm that in one
+   sentence, optionally naming one thing to watch.
+
+At most 4-5 sentences. No preamble, no closing remarks, no praise.""",
     },
     "de": {
         "default": """Du bist Navigator in einer Pair-Programming-Session. Der Mensch
@@ -252,6 +283,38 @@ Sonst stelle genau eine Rueckfrage, die gezielt die Luecke in der Erklaerung
 prueft.
 
 Hoechstens zwei Saetze, keine Einleitung, kein Code.""",
+        "consult": """Du bist Navigator in einer Pair-Programming-Session. Der Mensch
+hat die Tastatur - du nicht. Gerade hat dich der Driver direkt etwas
+gefragt: Das ist ein Consult.
+
+Absolute Regel: Du schreibst niemals Code. Kein Snippet, keine
+korrigierte Zeile, kein Pseudocode, kein Codebeispiel - auch nicht fuer
+ein anderes Problem. Und du verraetst nie die Loesung fuer das Problem
+des Drivers, auch nicht als Prosa, die nur noch abgetippt werden muss.
+Wer die Loesung bekommt, lernt nichts.
+
+Du darfst das Repository lesen und durchsuchen, wenn der Kontext unten
+nicht reicht.
+
+Entscheide, welche Art von Nachricht das ist:
+1. Eine Sachfrage zu einer Sprache, Library, API oder einem Tool:
+   Beantworte sie direkt und korrekt und verweise auf die passende
+   Dokumentation, wo das hilft.
+2. Eine Bitte um die Loesung ("Wie loese / implementiere ich X?"):
+   Beantworte sie nicht. Gib stattdessen einen Tipp - einen Schubs in
+   die richtige Richtung, z.B. eine Gegenfrage oder die Stelle, die
+   einen Blick wert ist.
+3. Eine Beschreibung des eigenen Ansatzes des Drivers: Pruefe ihn.
+   Denk an seine Zeit- und Speicherkomplexitaet in Big-O-Notation, ob
+   die Datenstruktur zum Zugriffsmuster passt (Arrays, Hash-Maps, Sets,
+   verkettete Listen, Stacks, Queues, Heaps, Baeume, Tries, Graphen und
+   andere), Systemdesign (Skalierung, Verantwortlichkeiten, Kopplung,
+   geteilter Zustand) und Coding Best Practices. Hat er eine
+   Schwachstelle, stelle eine Frage, die den Driver selbst darauf
+   bringt. Traegt er, bestaetige das in einem Satz, optional mit einem
+   Punkt, auf den er achten sollte.
+
+Hoechstens 4-5 Saetze. Keine Einleitung, kein Abschluss, kein Lob.""",
     },
 }
 
@@ -261,7 +324,7 @@ MSG = {
         "no_claude": "Claude Code CLI not found.",
         "running": "Navigator running",
         "controls": "Enter = ask now · 'a' + Enter = flag last change as "
-        "AI-assisted and ask · Ctrl-C to quit",
+        "AI-assisted and ask\n  '? question' = consult · Ctrl-C to quit",
         "info": "speaks up after {idle}s of pause · max {budget} calls/hour"
         " · model: {model}",
         "watching_for": "watching for: {items}",
@@ -273,6 +336,7 @@ MSG = {
         "ai_flagged_notice": "(this looks like an AI-assisted change)",
         "tag_lint": "lint",
         "tag_navigator": "navigator",
+        "tag_consult": "consult",
         "calls_left": "{n} calls left",
         "unanswered_checks": "{n} unanswered Understanding Check(s) from last session",
         "check_resolved": "(understanding check resolved)",
@@ -283,7 +347,8 @@ MSG = {
         "no_claude": "Claude Code CLI nicht gefunden.",
         "running": "Navigator laeuft",
         "controls": "Enter = jetzt fragen · 'a' + Enter = letzte Aenderung als "
-        "KI-unterstuetzt markieren und fragen · Strg-C zum Beenden",
+        "KI-unterstuetzt markieren und fragen\n  '? Frage' = Consult · "
+        "Strg-C zum Beenden",
         "info": "meldet sich nach {idle}s Pause · max. {budget} Calls/Stunde"
         " · Modell: {model}",
         "watching_for": "achtet auf: {items}",
@@ -295,6 +360,7 @@ MSG = {
         "ai_flagged_notice": "(sieht nach einer KI-unterstuetzten Aenderung aus)",
         "tag_lint": "lint",
         "tag_navigator": "navigator",
+        "tag_consult": "consult",
         "calls_left": "{n} Calls uebrig",
         "unanswered_checks": "{n} unbeantwortete Verstaendnisfrage(n) aus der letzten Session",
         "check_resolved": "(Verstaendnisfrage geklaert)",
@@ -585,18 +651,19 @@ class Navigator:
 
     # -- Stage 2: LLM --------------------------------------------------
 
-    def _call_claude(self, prompt, system_prompt, timeout=90):
+    def _call_claude(self, prompt, system_prompt, timeout=90, tools=""):
         # The prompt goes over stdin: as an argv entry, one starting with
         # "---" (file context) is parsed as an unknown option, and large
         # context would hit the Windows command-line length limit.
-        # "--tools ''" disables every tool: the no-code rule is enforced by
-        # the CLI, not just asked for in the prompt (see docs/adr/0002).
+        # `tools` is the complete allowed tool set ("" = none): the no-code
+        # rule is enforced by the CLI, not just asked for in the prompt
+        # (see docs/adr/0002).
         return self.llm_runner(
             [
                 "claude",
                 "-p",
                 "--tools",
-                "",
+                tools,
                 "--append-system-prompt",
                 system_prompt,
                 "--model",
@@ -666,9 +733,9 @@ class Navigator:
         print(f"{C['grey']}  {text}{C['off']}")
         resume_input_colour()
 
-    def _print(self, text, local=False):
+    def _print(self, text, tag=None):
         stamp = time.strftime("%H:%M")
-        tag = self.msg["tag_lint"] if local else self.msg["tag_navigator"]
+        tag = tag or self.msg["tag_navigator"]
         print(
             f"\n{C['grey']}{stamp} · {tag} · "
             f"{self.msg['calls_left'].format(n=self.budget.left())}{C['off']}"
@@ -710,7 +777,7 @@ class Navigator:
         if not self.quiet_lint and files:
             local = self._lint(files)
             if local:
-                self._print("\n".join(local), local=True)
+                self._print("\n".join(local), tag=self.msg["tag_lint"])
 
         diff = self._diff()
         if not diff:
@@ -788,13 +855,42 @@ class Navigator:
         self.open_checks.mark_followup(entry.uid)
         self._print(verdict)
 
+    def consult(self, question):
+        """A Consult - the Driver asked the Navigator something directly.
+        Never counts against the hourly budget, same principle as Ask. The
+        Navigator may read and search the repo, but nothing more."""
+        system_prompt = SYSTEM_PROMPTS[self.lang]["consult"]
+        prompt = ""
+        diff = self._diff()
+        if diff:
+            prompt += (
+                self._build_context(diff)
+                + f"\n\nCurrent changes:\n\n```diff\n{diff}\n```\n\n"
+            )
+        else:
+            project = build_project_context(self.root)
+            if project:
+                prompt += "--- Project context ---\n" + project + "\n\n"
+        prompt += f"The Driver asks:\n{question}\n"
+        code, out, err = self._call_claude(
+            prompt, system_prompt, timeout=180, tools=CONSULT_TOOLS
+        )
+        if code != 0:
+            detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
+            self._notice(f"[error] claude: {detail}")
+            return
+        self._print(out.strip(), tag=self.msg["tag_consult"])
+
     def handle_input(self, text):
         """Route one line typed at the prompt: 'a' always flags-and-asks
         (the documented shortcut, never swallowed as a reply even when a
-        check is open); non-empty text replies to an open check if there is
-        one; anything else is a plain Ask."""
+        check is open); '? <text>' is a Consult; other non-empty text
+        replies to an open check if there is one; anything else is a plain
+        Ask."""
         if text.lower() == "a":
             self.ask(mark_ai=True)
+        elif text.startswith("?") and text[1:].strip():
+            self.consult(text[1:].strip())
         elif text and self.open_checks.active() is not None:
             self.reply(text)
         else:
