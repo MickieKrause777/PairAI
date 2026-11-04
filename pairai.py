@@ -129,8 +129,16 @@ You only see a small slice of work in progress. Code that looks
 unfinished is probably unfinished — don't complain about missing parts
 that are obviously still being written. Only speak up when you see
 something the human will pay for later: a wrong assumption, a missed
-error case, a structure that won't hold, a security problem, or a
-clearly suboptimal algorithm, data structure or design.
+error case, a structure that won't hold, a security problem, a
+clearly suboptimal algorithm, data structure or design, or a clear
+mismatch with the Ticket.
+
+If a Ticket is included, it says what the Driver is building right now,
+and its spec says why. Where the diff does something other than what the
+Ticket asks - a requirement it gets wrong, behaviour the Ticket rules
+out, work the Ticket doesn't ask for - ask about it ("the Ticket asks
+for X, this does Y - intended?"). Parts of the Ticket that simply aren't
+written yet are no mismatch.
 
 If none of that applies, reply with exactly: SKIP
 
@@ -154,6 +162,10 @@ break it. "Why this approach" includes its Big O complexity, why this
 data structure over the alternatives, and how the design holds up as
 the system grows. Don't do a generic style/correctness review — probe
 understanding.
+
+If a Ticket is included, it says what the change is meant to achieve.
+Where the change does something other than what the Ticket asks, why it
+differs is a good question to probe with.
 
 If the change is trivial enough that no understanding check is
 warranted (e.g. generated boilerplate/config with no real logic), reply
@@ -263,8 +275,16 @@ unfertig aussieht, ist wahrscheinlich unfertig — meckere nicht ueber
 fehlende Teile, die offensichtlich gerade entstehen. Melde dich nur, wenn
 du etwas siehst, das der Mensch spaeter teuer bezahlt: falsche Annahme,
 uebersehener Fehlerfall, Struktur die nicht traegt, Sicherheitsproblem,
-oder ein klar suboptimaler Algorithmus, eine unpassende Datenstruktur
-oder ein schwaches Design.
+ein klar suboptimaler Algorithmus, eine unpassende Datenstruktur, ein
+schwaches Design oder eine klare Abweichung vom Ticket.
+
+Ist ein Ticket dabei, sagt es, was der Driver gerade baut, und seine
+Spec sagt, warum. Wo der Diff etwas anderes tut, als das Ticket
+verlangt - eine Anforderung falsch umsetzt, Verhalten zeigt, das das
+Ticket ausschliesst, oder Arbeit macht, die das Ticket nicht verlangt -,
+frag danach ("Das Ticket verlangt X, das hier macht Y - Absicht?").
+Teile des Tickets, die einfach noch nicht geschrieben sind, sind keine
+Abweichung.
 
 Wenn nichts davon zutrifft, antworte exakt: SKIP
 
@@ -289,6 +309,10 @@ Big-O-Komplexitaet ein, warum diese Datenstruktur statt der Alternativen,
 und wie das Design traegt, wenn das System waechst. Keine generische
 Stil-/Korrektheitspruefung
 — pruefe Verstaendnis.
+
+Ist ein Ticket dabei, sagt es, was die Aenderung erreichen soll. Wo sie
+etwas anderes tut, als das Ticket verlangt, ist die Frage, warum sie
+abweicht, ein guter Pruefstein.
 
 Wenn die Aenderung trivial genug ist, dass keine Verstaendnisfrage
 angebracht ist (z.B. generiertes Boilerplate/Konfiguration ohne echte
@@ -746,6 +770,9 @@ class Navigator:
         self.ticket = None
         self._branch = ""  # the branch the Ticket was last detected from
         self._issue = None
+        # The Ticket parts last read (see _read_ticket) and which Ticket
+        # they belong to: reviews use this copy and never fetch.
+        self._ticket_cache = (None, [])
         self._sync_ticket()
         # When the Navigator last spoke in each conversation ("consult" or a
         # Finding uid), so plain text goes to the latest one (LIFO).
@@ -954,6 +981,7 @@ class Navigator:
         self._sync_ticket()
         if self.tracker == "github" and self.ticket:
             issue_error = self._refresh_issue()
+        self._read_ticket()
         info = msg["info"].format(
             idle=self.idle_seconds, budget=self.budget.limit, model=self.model
         )
@@ -1034,7 +1062,7 @@ class Navigator:
                 return
             self.budget.spend()
 
-        extra_context = self._build_context(diff)
+        extra_context = "\n\n".join([self._build_context(diff), *self._cached_ticket()])
         answer = self._ask(diff, extra_context=extra_context, flagged=is_flagged)
         if not answer or answer.strip().upper().startswith("SKIP"):
             if manual:
@@ -1181,6 +1209,7 @@ class Navigator:
             self._save_ticket(path)
         self._sync_ticket()
         self._fetch_if_unfetched()
+        self._read_ticket()
         self._notice(self._ticket_line())
 
     def _sync_ticket(self):
@@ -1189,17 +1218,21 @@ class Navigator:
         a branch switch mid-session is picked up. Returns whether the
         active Ticket changed."""
         before = self.ticket
-        if self.tracker is None:
-            self.ticket = None
-        elif self._override:
-            self.ticket = self._override
-        else:
-            code, out, _ = run(["git", "branch", "--show-current"], cwd=self.root)
-            self._branch = out.strip() if code == 0 else ""
-            self.ticket = ticket_from_branch(self.root, self.tracker, self._branch)
+        self.ticket, self._branch = self._detect_ticket()
         if self._issue and f"#{self._issue['number']}" != self.ticket:
             self._issue = None  # a copy of the previous Ticket
         return self.ticket != before
+
+    def _detect_ticket(self):
+        """The Ticket that should be active now, and the branch it was
+        detected from (unchanged when it was set with 't')."""
+        if self.tracker is None:
+            return None, self._branch
+        if self._override:
+            return self._override, self._branch
+        code, out, _ = run(["git", "branch", "--show-current"], cwd=self.root)
+        branch = out.strip() if code == 0 else ""
+        return ticket_from_branch(self.root, self.tracker, branch), branch
 
     def _fetch_if_unfetched(self):
         """Fetch a GitHub Ticket no copy of has come through yet, e.g. one
@@ -1269,9 +1302,8 @@ class Navigator:
         return self.msg["ticket"].format(title=name, path=self.ticket, source=source)
 
     def _ticket_context(self):
-        """The active Ticket plus its spec, as separate parts sharing one
-        line budget: the Ticket comes first, the spec gets whatever is
-        left."""
+        """The active Ticket plus its spec, as separate parts, fetched or
+        re-read so the latest edits and comments count."""
         changed = self._sync_ticket()
         if self.tracker == "github" and self.ticket:
             # Re-fetched so new comments count; if gh fails, the last
@@ -1281,7 +1313,23 @@ class Navigator:
                 self._notice(error)
         if changed:  # the Driver switched branches
             self._notice(self._ticket_line())
+        return self._read_ticket()
+
+    def _cached_ticket(self):
+        """The Ticket parts as last read, for reviews - never fetched or
+        re-read here. After a branch switch they belong to another Ticket
+        and are left out until the next Consult or 't' reads the new one
+        (and tells the Driver about the switch)."""
+        ticket, parts = self._ticket_cache
+        return parts if ticket == self._detect_ticket()[0] else []
+
+    def _read_ticket(self):
+        """Read the active Ticket and its spec - the last fetched copy on
+        GitHub - into parts sharing one line budget (the Ticket comes
+        first, the spec gets whatever is left), and keep them for
+        reviews."""
         if not self.ticket:
+            self._ticket_cache = (None, [])
             return []
         if self.tracker == "github":
             sources = self._issue["parts"] if self._issue else []
@@ -1306,6 +1354,7 @@ class Navigator:
                 lines = lines[:budget] + ["... (truncated)"]
             budget -= len(lines)
             parts.append(f"--- {label} ---\n" + "\n".join(lines) + "\n")
+        self._ticket_cache = (self.ticket, parts)
         return parts
 
     def _refresh_issue(self):

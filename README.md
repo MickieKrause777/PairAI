@@ -147,6 +147,13 @@ not logged in or doesn't know the issue, you get a one-line notice and
 the previous Ticket stays; if a fetch fails mid-session, the Consult
 uses the last copy that came through.
 
+Nudges and Asks see the Ticket too, so the Navigator can ask "the Ticket
+asks for X, your diff does Y - intended?". They use the copy read at
+startup, on `t` or by the last Consult, and never fetch or re-read it
+themselves: reviews stay fast and never call `gh`. After a branch
+switch, reviews leave the old Ticket out until the next Consult or `t`
+reads the new one.
+
 **Replying in plain text.** Text without a prefix goes to whatever the
 Navigator spoke in last: the newest open Finding, or the active Consult.
 Answer a Finding and it's closed, and your next plain text goes to the
