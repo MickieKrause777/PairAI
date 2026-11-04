@@ -76,7 +76,10 @@ becomes yours.
 **The rule that never bends:** the Navigator never writes code. No
 snippets, no corrected lines, no solution in prose that just needs typing
 out. It can point at a spot, ask what happens in a specific case, name a
-concept, or raise a trade-off — that's the ceiling.
+concept, or raise a trade-off — that's the ceiling. This isn't just a
+prompt instruction: reviews run with every Claude tool disabled, so the
+Navigator technically can't edit a file or run a command (see
+[`docs/adr/0002-enforce-tool-permissions-at-cli-level.md`](docs/adr/0002-enforce-tool-permissions-at-cli-level.md)).
 
 **Findings and Weaknesses.** Each thing the Navigator flags is a *Finding*.
 Findings are tracked across sessions in `.review/history.json` (inside the

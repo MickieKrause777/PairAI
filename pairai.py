@@ -589,10 +589,14 @@ class Navigator:
         # The prompt goes over stdin: as an argv entry, one starting with
         # "---" (file context) is parsed as an unknown option, and large
         # context would hit the Windows command-line length limit.
+        # "--tools ''" disables every tool: the no-code rule is enforced by
+        # the CLI, not just asked for in the prompt (see docs/adr/0002).
         return self.llm_runner(
             [
                 "claude",
                 "-p",
+                "--tools",
+                "",
                 "--append-system-prompt",
                 system_prompt,
                 "--model",
