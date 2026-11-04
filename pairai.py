@@ -19,7 +19,8 @@ While it's running:
     ?            I'm stuck - each further ? gives a more concrete Tip (max 3)
     ?! question  start a fresh Consult
     t <path>     set the active Ticket - a .scratch/ file, or 't 42' for a
-                 GitHub issue (t alone shows it, t - clears it)
+                 GitHub issue - instead of the one the branch names
+                 (t alone shows it, t - goes back to the branch)
     other text   reply to whatever the Navigator said last
 
 Token-saving measures (in this order):
@@ -409,8 +410,12 @@ MSG = {
         "consult_reset": "(next question starts a new Consult)",
         "no_tracker": "(no ticket tracker configured - PairAI reads it from "
         "docs/agents/issue-tracker.md)",
-        "ticket": "ticket: {title} ({path})",
-        "ticket_unfetched": "ticket: {path}",
+        "ticket": "ticket: {title} ({path}){source}",
+        "ticket_unfetched": "ticket: {path}{source}",
+        "ticket_source": {
+            "t": " - set with 't'",
+            "branch": " - from branch {branch}",
+        },
         "no_ticket": "(no active Ticket - set one with 't {arg}')",
         "ticket_arg": {"local": "<path>", "github": "<number>"},
         "not_an_issue": "(GitHub Tickets are issue numbers, e.g. 't 42')",
@@ -452,8 +457,12 @@ MSG = {
         "consult_reset": "(die naechste Frage startet einen neuen Consult)",
         "no_tracker": "(kein Ticket-Tracker konfiguriert - PairAI liest ihn "
         "aus docs/agents/issue-tracker.md)",
-        "ticket": "Ticket: {title} ({path})",
-        "ticket_unfetched": "Ticket: {path}",
+        "ticket": "Ticket: {title} ({path}){source}",
+        "ticket_unfetched": "Ticket: {path}{source}",
+        "ticket_source": {
+            "t": " - mit 't' gesetzt",
+            "branch": " - aus Branch {branch}",
+        },
         "no_ticket": "(kein aktives Ticket - setze eins mit 't {arg}')",
         "ticket_arg": {"local": "<pfad>", "github": "<nummer>"},
         "not_an_issue": "(GitHub-Tickets sind Issue-Nummern, z. B. 't 42')",
@@ -587,6 +596,26 @@ def read_tracker(root):
     return None
 
 
+def ticket_from_branch(root, tracker, branch):
+    """The Ticket a branch name points at, or None. GitHub: the first
+    number in it is the issue ("feat/42-foo" -> "#42"). Local: a
+    "<feature-slug>/<NN>-..." branch is the file
+    .scratch/<feature-slug>/issues/<NN>-*.md, if there is one."""
+    if tracker == "github":
+        number = re.search(r"\d+", branch)
+        return f"#{int(number.group())}" if number else None
+    named = re.search(r"(?:^|/)([^/]+)/(\d+)-[^/]*$", branch)
+    if not named:
+        return None
+    slug, number = named.group(1), int(named.group(2))
+    issues = Path(root) / ".scratch" / slug / "issues"
+    for file in sorted(issues.glob("*.md")):
+        prefix = re.match(r"\d+(?=-)", file.name)
+        if prefix and int(prefix.group()) == number:
+            return file.relative_to(root).as_posix()
+    return None
+
+
 def _issue_text(issue):
     """A GitHub issue as markdown: title, body, then its comments."""
     lines = [f"# {issue['title']}", "", *(issue.get("body") or "").splitlines()]
@@ -710,9 +739,14 @@ class Navigator:
         self.tracker = read_tracker(self.root)
         self._ticket_file = self.root / ".review" / "ticket.json"
         # The active Ticket: a repo-relative path for local Tickets, "#42"
-        # for GitHub ones, whose last fetched copy is kept in _issue.
-        self.ticket = self._load_ticket()
+        # for GitHub ones, whose last fetched copy is kept in _issue. It is
+        # the one set with 't' (the override), or else the one the current
+        # branch names (see _sync_ticket).
+        self._override = self._load_ticket()
+        self.ticket = None
+        self._branch = ""  # the branch the Ticket was last detected from
         self._issue = None
+        self._sync_ticket()
         # When the Navigator last spoke in each conversation ("consult" or a
         # Finding uid), so plain text goes to the latest one (LIFO).
         # Session-only: Findings carried over from an earlier run count as
@@ -917,6 +951,7 @@ class Navigator:
         msg = self.msg
         # Fetched before printing, so a gh notice can't break the banner.
         issue_error = None
+        self._sync_ticket()
         if self.tracker == "github" and self.ticket:
             issue_error = self._refresh_issue()
         info = msg["info"].format(
@@ -1120,7 +1155,8 @@ class Navigator:
 
     def ticket_command(self, arg):
         """'t <path>' (local) or 't 42' (GitHub) sets the active Ticket,
-        't -' clears it and 't' alone shows it."""
+        overriding the branch; 't -' drops that override, falling back to
+        the branch, and 't' alone shows the active Ticket."""
         if self.tracker is None:
             self._notice(self.msg["no_tracker"])
             return
@@ -1143,7 +1179,35 @@ class Navigator:
                 self._notice(self.msg["no_ticket_file"].format(path=arg))
                 return
             self._save_ticket(path)
+        self._sync_ticket()
+        self._fetch_if_unfetched()
         self._notice(self._ticket_line())
+
+    def _sync_ticket(self):
+        """Make the active Ticket the one set with 't', or else the one
+        the current branch names - re-run whenever the Ticket is used, so
+        a branch switch mid-session is picked up. Returns whether the
+        active Ticket changed."""
+        before = self.ticket
+        if self.tracker is None:
+            self.ticket = None
+        elif self._override:
+            self.ticket = self._override
+        else:
+            code, out, _ = run(["git", "branch", "--show-current"], cwd=self.root)
+            self._branch = out.strip() if code == 0 else ""
+            self.ticket = ticket_from_branch(self.root, self.tracker, self._branch)
+        if self._issue and f"#{self._issue['number']}" != self.ticket:
+            self._issue = None  # a copy of the previous Ticket
+        return self.ticket != before
+
+    def _fetch_if_unfetched(self):
+        """Fetch a GitHub Ticket no copy of has come through yet, e.g. one
+        just detected from the branch; a failure is shown as a notice."""
+        if self.tracker == "github" and self.ticket and not self._issue:
+            error = self._refresh_issue()
+            if error:
+                self._notice(error)
 
     def _ticket_path(self, arg):
         """The Ticket file the Driver named - relative to the repo or
@@ -1170,7 +1234,7 @@ class Navigator:
 
     def _save_ticket(self, ticket):
         """Set the active Ticket and remember it across restarts."""
-        self.ticket = ticket
+        self._override = ticket
         if self.tracker == "github":
             saved = {"issue": int(ticket.lstrip("#")) if ticket else None}
         else:
@@ -1182,31 +1246,44 @@ class Navigator:
         if not self.ticket:
             arg = self.msg["ticket_arg"][self.tracker]
             return self.msg["no_ticket"].format(arg=arg)
+        sources = self.msg["ticket_source"]
+        if self._override:
+            source = sources["t"]
+        else:
+            source = sources["branch"].format(branch=self._branch)
         if self.tracker == "github":
             if not self._issue:  # no fetch has come through yet
-                return self.msg["ticket_unfetched"].format(path=self.ticket)
+                return self.msg["ticket_unfetched"].format(
+                    path=self.ticket, source=source
+                )
             title = self._issue["title"]
-            return self.msg["ticket"].format(title=title, path=self.ticket)
+            return self.msg["ticket"].format(
+                title=title, path=self.ticket, source=source
+            )
         try:
             text = (self.root / self.ticket).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             text = ""
         title = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
         name = title.group(1).strip() if title else self.ticket
-        return self.msg["ticket"].format(title=name, path=self.ticket)
+        return self.msg["ticket"].format(title=name, path=self.ticket, source=source)
 
     def _ticket_context(self):
         """The active Ticket plus its spec, as separate parts sharing one
         line budget: the Ticket comes first, the spec gets whatever is
         left."""
-        if not self.ticket:
-            return []
-        if self.tracker == "github":
+        changed = self._sync_ticket()
+        if self.tracker == "github" and self.ticket:
             # Re-fetched so new comments count; if gh fails, the last
             # copy that came through is still better than nothing.
             error = self._refresh_issue()
             if error:
                 self._notice(error)
+        if changed:  # the Driver switched branches
+            self._notice(self._ticket_line())
+        if not self.ticket:
+            return []
+        if self.tracker == "github":
             sources = self._issue["parts"] if self._issue else []
         else:
             path = self.root / self.ticket
@@ -1242,9 +1319,9 @@ class Navigator:
 
     def _fetch_issue(self, number):
         """GitHub issue `number` with its comments, plus its parent spec
-        issue, as {"title", "parts": [(label, text), ...]}. The parent is
-        the native sub-issue parent, or else the issue a `Part of #N` line
-        in the body names."""
+        issue, as {"number", "title", "parts": [(label, text), ...]}. The
+        parent is the native sub-issue parent, or else the issue a
+        `Part of #N` line in the body names."""
         issue = self._gh_issue(number, "title,body,comments,parent")
         parts = [(f"Ticket (#{number})", _issue_text(issue))]
         if issue.get("parent"):
@@ -1263,7 +1340,7 @@ class Navigator:
                 parts.append((f"Spec (#{parent})", _issue_text(spec)))
             except TicketError:
                 pass
-        return {"title": issue["title"], "parts": parts}
+        return {"number": number, "title": issue["title"], "parts": parts}
 
     def _gh_issue(self, number, fields):
         code, out, err = self.gh_runner(

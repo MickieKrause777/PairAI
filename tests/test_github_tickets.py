@@ -250,4 +250,4 @@ def test_when_gh_fails_at_startup_the_ticket_is_shown_by_number(git_repo, capsys
 
     out = capsys.readouterr().out
     assert "no such issue: #42" in out
-    assert "  ticket: #42\n" in out
+    assert "  ticket: #42 - set with 't'\n" in out

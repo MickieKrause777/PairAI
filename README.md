@@ -45,7 +45,7 @@ While it's running:
 | `? <question>` + `Enter` | **Consult** - ask the Navigator something directly |
 | `?` + `Enter` | "I'm stuck" - get a Tip; each further `?` gets a more concrete one (up to 3) |
 | `?! <question>` + `Enter` | start a fresh Consult (`?!` alone just ends the current one) |
-| `t <path>` / `t 42` + `Enter` | set the **Ticket** you're working on: a local file or a GitHub issue (`t` shows it, `t -` clears it) |
+| `t <path>` / `t 42` + `Enter` | set the **Ticket** you're working on: a local file or a GitHub issue, overriding the one your branch names (`t` shows it, `t -` goes back to the branch) |
 | any other text + `Enter` | reply to whatever the Navigator said last - see below |
 | `Ctrl-C` | quit |
 
@@ -104,7 +104,18 @@ Navigator can know the goal, not just the diff. PairAI reads where your
 tickets live from the repo's `docs/agents/issue-tracker.md` (the file the
 grilling/spec/ticket skills already use) and never guesses: without it,
 startup says "no ticket tracker configured" and there is no Ticket
-context. For local `.scratch/` tickets, point PairAI at one:
+context.
+
+Usually you don't set the Ticket at all: PairAI takes it from the
+branch you're on. For local `.scratch/` tickets a branch named
+`<feature>/<NN>-...` (e.g. `search/04-fast-lookup`) means
+`.scratch/<feature>/issues/<NN>-*.md`, if that file exists; on GitHub the
+first number in the branch name is the issue (`42-foo`, `feat/42-foo`,
+`issue-42` all mean #42). Switch branches mid-session and the next
+Consult picks up the new Ticket, with a one-line notice saying so. A
+branch that names no Ticket means no Ticket context.
+
+To set one explicitly, point PairAI at a local `.scratch/` ticket:
 
 ```
 t .scratch/<feature>/issues/04-some-ticket.md
@@ -114,9 +125,10 @@ Relative to the repo or absolute both work (so does dragging the file into
 the terminal). The Ticket file and its feature's `spec.md` go into every
 Consult, capped at about 300 lines together, Ticket first. They're re-read
 each time, so a comment you just added to the Ticket is seen in your next
-question. `t` shows the active Ticket, `t -` clears it, and your choice
-survives a restart (`.review/ticket.json`). Startup shows the active
-Ticket too.
+question. A Ticket set with `t` wins over the branch, and that choice
+survives a restart (`.review/ticket.json`); `t -` drops it and goes back
+to the branch's Ticket. `t` alone shows the active Ticket. Startup shows
+it too, and whether it came from the branch or from `t`.
 
 For tickets on GitHub (the tracker file's heading says `GitHub`), set the
 Ticket by issue number:
