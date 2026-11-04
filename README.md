@@ -45,6 +45,7 @@ While it's running:
 | `? <question>` + `Enter` | **Consult** - ask the Navigator something directly |
 | `?` + `Enter` | "I'm stuck" - get a Tip; each further `?` gets a more concrete one (up to 3) |
 | `?! <question>` + `Enter` | start a fresh Consult (`?!` alone just ends the current one) |
+| `t <path>` + `Enter` | set the **Ticket** you're working on (`t` shows it, `t -` clears it) |
 | any other text + `Enter` | reply to whatever the Navigator said last - see below |
 | `Ctrl-C` | quit |
 
@@ -97,6 +98,25 @@ you already asked and the Tips it gave, and sees your diff again whenever
 it has changed. Further `? <question>`s continue it. If it goes in circles,
 `?! <question>` starts a fresh one. For now a Consult lasts until you quit
 PairAI.
+
+**Ticket - what you're building.** If you plan your work as tickets, the
+Navigator can know the goal, not just the diff. PairAI reads where your
+tickets live from the repo's `docs/agents/issue-tracker.md` (the file the
+grilling/spec/ticket skills already use) and never guesses: without it,
+startup says "no ticket tracker configured" and there is no Ticket
+context. For local `.scratch/` tickets, point PairAI at one:
+
+```
+t .scratch/<feature>/issues/04-some-ticket.md
+```
+
+Relative to the repo or absolute both work (so does dragging the file into
+the terminal). The Ticket file and its feature's `spec.md` go into every
+Consult, capped at about 300 lines together, Ticket first. They're re-read
+each time, so a comment you just added to the Ticket is seen in your next
+question. `t` shows the active Ticket, `t -` clears it, and your choice
+survives a restart (`.review/ticket.json`). Startup shows the active
+Ticket too.
 
 **Replying in plain text.** Text without a prefix goes to whatever the
 Navigator spoke in last: the newest open Finding, or the active Consult.
@@ -165,7 +185,8 @@ pairai ~/some-other-project
 cd ~/some-other-project && pairai .
 ```
 
-All of its memory (`.review/history.json`, `.review/weaknesses.md`) is
+All of its memory (`.review/history.json`, `.review/weaknesses.md`,
+`.review/ticket.json`) is
 written *inside the repo you point it at*, not here — so each repo builds
 its own independent Weakness history, and you'll want a `.review/` entry in
 that repo's `.gitignore` too (this repo already ignores its own).

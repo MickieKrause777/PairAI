@@ -35,6 +35,10 @@ _Avoid_: request, trigger
 The Driver asking the Navigator something directly - a factual question, a request for help when stuck, or an own approach to check. The Navigator answers facts directly and otherwise gives Tips and questions, never code and never the solution.
 _Avoid_: chat, help, mentor (the Navigator is the only AI role)
 
+**Ticket**:
+The unit of work the Driver is building right now, as written in the repo's issue tracker, together with the spec it belongs to. The Navigator reads it to understand the goal, never to hand over the parts the Driver still has to work out.
+_Avoid_: issue, task, story
+
 **Weakness**:
 A Finding pattern that has recurred across multiple sessions, promoted from one-off into the Driver's persistent, automatically-maintained learning history.
 _Avoid_: issue, bad habit

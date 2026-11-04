@@ -18,6 +18,7 @@ While it's running:
     ? question   consult the Navigator (Tips and facts, never code)
     ?            I'm stuck - each further ? gives a more concrete Tip (max 3)
     ?! question  start a fresh Consult
+    t <path>     set the active Ticket (t alone shows it, t - clears it)
     other text   reply to whatever the Navigator said last
 
 Token-saving measures (in this order):
@@ -56,12 +57,14 @@ MAX_DIFF_LINES = 160  # cap on the context sent out
 DEFAULT_BUDGET = 15  # LLM calls per hour, Nudges only
 FILE_CONTEXT_CAP = 400  # touched-file full content sent only up to this many lines
 PROJECT_CONTEXT_BUDGET = 300  # CONTEXT.md + ADRs, combined line budget
+TICKET_CONTEXT_BUDGET = 300  # Ticket + its spec, combined line budget
 AI_HEURISTIC_MULTIPLIER = 3  # a diff this many times your rolling average size...
 AI_HEURISTIC_FLOOR = 40  # ...and at least this many changed lines...
 WEAKNESS_PROMOTE_THRESHOLD = 3  # ...gets treated as a Flagged (likely AI) change
 CONSULT_TOOLS = "Read,Grep,Glob"  # read-only; see docs/adr/0002
 CONSULT = "consult"  # the Consult's key among the open conversations
 MAX_TIP_LEVEL = 3  # one more step would be the solution
+TRACKER_FILE = "docs/agents/issue-tracker.md"  # declares where Tickets live
 WATCH_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java"}
 IGNORE_PARTS = {
     ".git",
@@ -186,6 +189,11 @@ that just needs typing out. Whoever gets the solution learns nothing.
 
 You may read and search the repository if the context below is not
 enough.
+
+If a Ticket is included, it says what the Driver is building right now,
+and its spec says why. Use it to understand the goal - never to hand
+over the parts of it the Driver still has to work out. A question about
+what the Ticket or spec says is a factual question: answer it directly.
 
 When the Driver is stuck you give a Tip. Tips come in three levels,
 each more concrete than the one before:
@@ -318,6 +326,12 @@ Wer die Loesung bekommt, lernt nichts.
 Du darfst das Repository lesen und durchsuchen, wenn der Kontext unten
 nicht reicht.
 
+Ist ein Ticket dabei, sagt es, was der Driver gerade baut, und seine
+Spec sagt, warum. Nutze es, um das Ziel zu verstehen - nie, um die
+Teile zu verraten, die der Driver noch selbst herausfinden muss. Eine
+Frage danach, was im Ticket oder in der Spec steht, ist eine Sachfrage:
+Beantworte sie direkt.
+
 Wenn der Driver feststeckt, gibst du einen Tipp. Tipps gibt es in drei
 Stufen, jede konkreter als die vorige:
 - Stufe 1: eine Gegenfrage oder ein Hinweis, wo er hinschauen sollte.
@@ -368,7 +382,8 @@ MSG = {
         "your_keyboard": "you have the keyboard.",
         "controls": "Enter = ask now · 'a' + Enter = flag last change as "
         "AI-assisted and ask\n  '? question' = consult · '?' = I'm stuck · "
-        "'?!' = fresh consult · other text = reply · Ctrl-C to quit",
+        "'?!' = fresh consult · 't' = ticket · other text = reply · Ctrl-C "
+        "to quit",
         "info": "speaks up after {idle}s of pause · max {budget} calls/hour"
         " · model: {model}",
         "watching_for": "watching for: {items}",
@@ -390,6 +405,11 @@ MSG = {
         "check_resolved": "(understanding check resolved)",
         "check_unresolved": "(understanding check closed — still unclear, worth revisiting)",
         "consult_reset": "(next question starts a new Consult)",
+        "no_tracker": "(no ticket tracker configured - PairAI reads it from "
+        "docs/agents/issue-tracker.md)",
+        "ticket": "ticket: {title} ({path})",
+        "no_ticket": "(no active Ticket - set one with 't <path>')",
+        "no_ticket_file": "(no such Ticket file: {path})",
     },
     "de": {
         "no_git": "Kein Git-Repo — der Navigator braucht Diffs.",
@@ -398,8 +418,8 @@ MSG = {
         "your_keyboard": "du hast die Tastatur.",
         "controls": "Enter = jetzt fragen · 'a' + Enter = letzte Aenderung als "
         "KI-unterstuetzt markieren und fragen\n  '? Frage' = Consult · "
-        "'?' = ich stecke fest · '?!' = neuer Consult · anderer Text = "
-        "antworten · Strg-C zum Beenden",
+        "'?' = ich stecke fest · '?!' = neuer Consult · 't' = Ticket · "
+        "anderer Text = antworten · Strg-C zum Beenden",
         "info": "meldet sich nach {idle}s Pause · max. {budget} Calls/Stunde"
         " · Modell: {model}",
         "watching_for": "achtet auf: {items}",
@@ -421,6 +441,11 @@ MSG = {
         "check_resolved": "(Verstaendnisfrage geklaert)",
         "check_unresolved": "(Verstaendnisfrage abgeschlossen — noch unklar, lohnt einen Blick)",
         "consult_reset": "(die naechste Frage startet einen neuen Consult)",
+        "no_tracker": "(kein Ticket-Tracker konfiguriert - PairAI liest ihn "
+        "aus docs/agents/issue-tracker.md)",
+        "ticket": "Ticket: {title} ({path})",
+        "no_ticket": "(kein aktives Ticket - setze eins mit 't <pfad>')",
+        "no_ticket_file": "(keine solche Ticket-Datei: {path})",
     },
 }
 
@@ -524,6 +549,21 @@ def build_project_context(root, adr_budget=PROJECT_CONTEXT_BUDGET):
     return "\n\n".join(parts)
 
 
+def read_tracker(root):
+    """Where this repo's Tickets live, as declared by the heading of its
+    docs/agents/issue-tracker.md: "local" for `.scratch/` files, or None
+    when nothing is declared. PairAI never guesses (see docs/adr/0003)."""
+    path = root / TRACKER_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    heading = re.search(r"^#\s+Issue tracker:\s*(.+)$", text, re.MULTILINE)
+    if heading and "local" in heading.group(1).lower():
+        return "local"
+    return None
+
+
 @dataclass
 class OpenCheck:
     """A single Finding awaiting a Driver reply."""
@@ -617,7 +657,11 @@ class Navigator:
         self.open_checks = OpenChecks(self.root)
         self.consult_session = None  # Claude CLI session id of the active Consult
         self._consult_diff = None  # the diff that session saw last
+        self._consult_ticket = []  # the Ticket and spec that session saw last
         self._tip_level = 0  # highest Tip level given in this Consult
+        self.tracker = read_tracker(self.root)
+        self._ticket_file = self.root / ".review" / "ticket.json"
+        self.ticket = self._load_ticket()  # repo-relative path of the active Ticket
         # When the Navigator last spoke in each conversation ("consult" or a
         # Finding uid), so plain text goes to the latest one (LIFO).
         # Session-only: Findings carried over from an earlier run count as
@@ -817,6 +861,27 @@ class Navigator:
         print()
         resume_input_colour()
 
+    def greet(self):
+        """The startup banner: what is being watched, with which context."""
+        msg = self.msg
+        info = msg["info"].format(
+            idle=self.idle_seconds, budget=self.budget.limit, model=self.model
+        )
+        print(f"{C['bold']}{msg['running']}{C['off']} — {msg['your_keyboard']}")
+        print(f"{C['grey']}  {self.root}")
+        print(f"  {info}")
+        if self.weaknesses:
+            print(f"  {msg['watching_for'].format(items=', '.join(self.weaknesses))}")
+        if self.open_checks.open_count():
+            n = self.open_checks.open_count()
+            print(f"  {msg['unanswered_checks'].format(n=n)}")
+        if self.tracker is None:
+            print(f"  {msg['no_tracker']}")
+        else:
+            print(f"  {self._ticket_line()}")
+        print(f"  {msg['controls']}{C['off']}\n")
+        resume_input_colour()
+
     # -- Flow --------------------------------------------------------
 
     def schedule(self, path):
@@ -972,6 +1037,13 @@ class Navigator:
                 project = build_project_context(self.root)
                 if project:
                     prompt += "--- Project context ---\n" + project + "\n\n"
+        # Re-read every time, so edits to the Ticket or spec show up, but
+        # only send the parts this session hasn't seen yet.
+        ticket = self._ticket_context()
+        seen = self._consult_ticket if self.consult_session else []
+        fresh = [part for part in ticket if part not in seen]
+        if fresh:
+            prompt += "\n\n".join(fresh) + "\n\n"
         prompt += message
         code, out, err = self._call_claude(
             prompt, system_prompt, timeout=180, tools=CONSULT_TOOLS, session=session
@@ -982,9 +1054,88 @@ class Navigator:
             return False
         self.consult_session = session_id
         self._consult_diff = diff
+        self._consult_ticket = ticket
         self._mark_spoken(CONSULT)
         self._print(out.strip(), tag=tag or self.msg["tag_consult"])
         return True
+
+    # -- Ticket ------------------------------------------------------
+
+    def ticket_command(self, arg):
+        """'t <path>' sets the active Ticket, 't -' clears it and 't'
+        alone shows it."""
+        if self.tracker is None:
+            self._notice(self.msg["no_tracker"])
+            return
+        if arg == "-":
+            self._save_ticket(None)
+        elif arg:
+            path = self._ticket_path(arg)
+            if path is None:
+                self._notice(self.msg["no_ticket_file"].format(path=arg))
+                return
+            self._save_ticket(path)
+        self._notice(self._ticket_line())
+
+    def _ticket_path(self, arg):
+        """The Ticket file the Driver named - relative to the repo or
+        absolute, possibly quoted by a drag-and-drop - as a repo-relative
+        POSIX path, or None if there is no such file inside the repo."""
+        file = (self.root / arg.strip("\"'")).resolve()
+        if not file.is_file():
+            return None
+        try:
+            return file.relative_to(self.root).as_posix()
+        except ValueError:
+            return None
+
+    def _load_ticket(self):
+        try:
+            return json.loads(self._ticket_file.read_text(encoding="utf-8"))["path"]
+        except (OSError, json.JSONDecodeError, KeyError, TypeError):
+            return None
+
+    def _save_ticket(self, path):
+        """Set the active Ticket and remember it across restarts."""
+        self.ticket = path
+        self._ticket_file.parent.mkdir(parents=True, exist_ok=True)
+        self._ticket_file.write_text(json.dumps({"path": path}), encoding="utf-8")
+
+    def _ticket_line(self):
+        if not self.ticket:
+            return self.msg["no_ticket"]
+        try:
+            text = (self.root / self.ticket).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            text = ""
+        title = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
+        name = title.group(1).strip() if title else self.ticket
+        return self.msg["ticket"].format(title=name, path=self.ticket)
+
+    def _ticket_context(self):
+        """The active Ticket plus its feature's spec.md, as separate parts
+        sharing one line budget: the Ticket comes first, the spec gets
+        whatever is left."""
+        if not self.ticket:
+            return []
+        path = self.root / self.ticket
+        budget = TICKET_CONTEXT_BUDGET
+        parts = []
+        for label, file in (
+            (f"Ticket ({self.ticket})", path),
+            ("Spec", path.parent.parent / "spec.md"),
+        ):
+            if budget <= 0:
+                break
+            try:
+                lines = file.read_text(encoding="utf-8").splitlines()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if len(lines) > budget:
+                lines = lines[:budget] + ["... (truncated)"]
+            budget -= len(lines)
+            parts.append(f"--- {label} ---\n" + "\n".join(lines) + "\n")
+        return parts
 
     def _mark_spoken(self, conversation):
         self._turn += 1
@@ -1004,11 +1155,14 @@ class Navigator:
         """Route one line typed at the prompt: 'a' always flags-and-asks
         (the documented shortcut, never swallowed as a reply even when a
         check is open); '? <text>' is a Consult, '?' alone asks for the
-        next Tip and '?!' starts a fresh one; other non-empty text goes to whichever conversation the
+        next Tip and '?!' starts a fresh one; 't ...' manages the active
+        Ticket; other non-empty text goes to whichever conversation the
         Navigator spoke in last (the active Consult or the newest open
         Finding); anything else is a plain Ask."""
         if text.lower() == "a":
             self.ask(mark_ai=True)
+        elif text == "t" or text.startswith("t "):
+            self.ticket_command(text[1:].strip())
         elif text.startswith("?!"):
             self.consult_session = None
             self._tip_level = 0
@@ -1081,17 +1235,7 @@ def main():
     obs.schedule(Handler(nav), str(root), recursive=True)
     obs.start()
 
-    print(f"{C['bold']}{msg['running']}{C['off']} — {msg['your_keyboard']}")
-    print(f"{C['grey']}  {root}")
-    print(
-        f"  {msg['info'].format(idle=nav.idle_seconds, budget=args.budget, model=nav.model)}"
-    )
-    if nav.weaknesses:
-        print(f"  {msg['watching_for'].format(items=', '.join(nav.weaknesses))}")
-    if nav.open_checks.open_count():
-        print(f"  {msg['unanswered_checks'].format(n=nav.open_checks.open_count())}")
-    print(f"  {msg['controls']}{C['off']}\n")
-    resume_input_colour()
+    nav.greet()
 
     try:
         while True:
