@@ -40,7 +40,7 @@ The unit of work the Driver is building right now, as written in the repo's issu
 _Avoid_: issue, task, story
 
 **Weakness**:
-A Finding pattern that has recurred across multiple sessions, promoted from one-off into the Driver's persistent, automatically-maintained learning history.
+A Finding pattern that has recurred across multiple sessions, or a topic the Driver needed a Consult on again and again (each Consult counts once), promoted from one-off into the Driver's persistent, automatically-maintained learning history.
 _Avoid_: issue, bad habit
 
 **Flagged change**:

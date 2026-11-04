@@ -66,6 +66,9 @@ WEAKNESS_PROMOTE_THRESHOLD = 3  # ...gets treated as a Flagged (likely AI) chang
 CONSULT_TOOLS = "Read,Grep,Glob"  # read-only; see docs/adr/0002
 CONSULT = "consult"  # the Consult's key among the open conversations
 MAX_TIP_LEVEL = 3  # one more step would be the solution
+# Consult topics share history.json with Findings under this key prefix;
+# Finding keys are letters only, so the two never collide.
+TOPIC = "topic:"
 # What `claude -p --resume <id>` prints (stderr, exit 1) for an unknown id.
 SESSION_GONE = "No conversation found with session ID"
 TRACKER_FILE = "docs/agents/issue-tracker.md"  # declares where Tickets live
@@ -245,7 +248,14 @@ Decide what kind of message this is:
    sentence, optionally naming one thing to watch.
 
 At most 4-5 sentences, fewer when fewer will do. No preamble, no
-closing remarks, no praise.""",
+closing remarks, no praise.
+
+End every answer with one more line, exactly "topic: <slug>": the
+concept the Driver's message is about, as a short kebab-case name such
+as set-membership or base-case - the concept, not the Driver's code. If
+the message lists known topics, use the one that fits rather than a new
+name for the same thing. PairAI hides this line from the Driver, and it
+does not count towards the sentence limit.""",
     },
     "de": {
         "default": """Du bist Navigator in einer Pair-Programming-Session. Der Mensch
@@ -399,7 +409,15 @@ Entscheide, welche Art von Nachricht das ist:
    Punkt, auf den er achten sollte.
 
 Hoechstens 4-5 Saetze, weniger wenn weniger reicht. Keine Einleitung,
-kein Abschluss, kein Lob.""",
+kein Abschluss, kein Lob.
+
+Beende jede Antwort mit einer weiteren Zeile, genau "topic: <slug>": das
+Konzept, um das es in der Nachricht des Drivers geht, als kurzer
+englischer kebab-case-Name wie set-membership oder base-case - das
+Konzept, nicht der Code des Drivers. Nennt die Nachricht bekannte Topics
+("Known topics"), nimm das passende statt eines neuen Namens fuer
+dasselbe. PairAI blendet diese Zeile fuer den Driver aus, und sie zaehlt
+nicht zum Satzlimit.""",
     },
 }
 
@@ -660,6 +678,19 @@ def _issue_text(issue):
     return "\n".join(lines)
 
 
+def split_topic(answer):
+    """A Consult answer without its closing `topic: <slug>` line, and the
+    slug (None when the line is missing)."""
+    lines = answer.strip().splitlines()
+    if lines:
+        topic = re.fullmatch(
+            r"\W*topic:\s*([a-z0-9][a-z0-9-]*)\W*", lines[-1], re.IGNORECASE
+        )
+        if topic:
+            return "\n".join(lines[:-1]).strip(), topic.group(1).lower()
+    return answer.strip(), None
+
+
 class TicketError(Exception):
     """The Ticket could not be loaded; the message is ready for the Driver."""
 
@@ -736,14 +767,17 @@ class OpenChecks:
 
 @dataclass
 class Consult:
-    """One Consult: the Claude CLI session it runs in and the highest Tip
-    level given so far. What the session saw last is session-only, so the
-    first turn after a restart sends the diff and Ticket again."""
+    """One Consult: the Claude CLI session it runs in, the highest Tip
+    level given so far and the topics already counted towards a Weakness
+    (each once per Consult). What the session saw last is session-only, so
+    the first turn after a restart sends the diff and Ticket again."""
 
     session: str
     level: int = 0
+    topics: list = field(default_factory=list)  # slugs counted in this Consult
     diff: str = ""  # the diff the session saw last
     ticket: list = field(default_factory=list)  # the Ticket parts it saw last
+    known: str = ""  # the known-topics line it saw last
 
 
 class Consults:
@@ -759,7 +793,11 @@ class Consults:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             return {
-                ticket: Consult(session=str(e["session"]), level=int(e["level"]))
+                ticket: Consult(
+                    session=str(e["session"]),
+                    level=int(e["level"]),
+                    topics=[str(t) for t in e.get("topics", [])],
+                )
                 for ticket, e in raw.items()
             }
         # A missing or garbled file (ValueError covers bad JSON) means no
@@ -769,7 +807,7 @@ class Consults:
 
     def _save(self):
         persisted = {
-            ticket: {"session": c.session, "level": c.level}
+            ticket: {"session": c.session, "level": c.level, "topics": c.topics}
             for ticket, c in self.items.items()
             if ticket is not None
         }
@@ -882,12 +920,21 @@ class Navigator:
             self._save_history()
             self._promote_weakness(text)
 
+    def _known_topics(self):
+        """The line naming every topic any Consult has counted so far, or
+        "" before the first one."""
+        topics = sorted(k[len(TOPIC) :] for k in self.history if k.startswith(TOPIC))
+        return f"Known topics: {', '.join(topics)}" if topics else ""
+
     def _promote_weakness(self, text):
         path = self.root / ".review" / "weaknesses.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         heading = re.sub(r"^\[.*?\]\s*", "", text).strip()[:80]
         existing = path.read_text(encoding="utf-8") if path.exists() else ""
-        if heading.lower() in existing.lower():
+        # Whole headings only: a short topic like "recursion" is no
+        # duplicate of a Weakness that merely mentions it.
+        headings = re.findall(r"^##\s+(.+?)\s*$", existing, re.MULTILINE)
+        if heading.lower() in (h.lower() for h in headings):
             return
         with path.open("a", encoding="utf-8") as f:
             f.write(f"\n## {heading}\n\nRecurring since {time.strftime('%Y-%m-%d')}.\n")
@@ -1247,6 +1294,11 @@ class Navigator:
         fresh = [part for part in ticket if part not in seen]
         if fresh:
             prompt += "\n\n".join(fresh) + "\n\n"
+        # Topics named in earlier Consults, so the model reuses a slug
+        # instead of coining a near-duplicate; sent again only once it grew.
+        known = self._known_topics()
+        if known and known != (current.known if current else ""):
+            prompt += known + "\n\n"
         prompt += message
         code, out, err = self._call_claude(
             prompt, system_prompt, timeout=180, tools=CONSULT_TOOLS, session=session
@@ -1261,11 +1313,19 @@ class Navigator:
             detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
             self._notice(f"[error] claude: {detail}")
             return
+        answer, topic = split_topic(out)
         current = current or Consult(session=session_id)
+        if topic and topic not in current.topics:
+            # One long Consult on a topic is one data point, not several.
+            current.topics.append(topic)
+            self._record_finding(TOPIC + topic, topic)
         current.level, current.diff, current.ticket = level, diff, ticket
+        # Read after this answer's topic is counted, so the topic the
+        # session just named itself is no news to it on the next turn.
+        current.known = self._known_topics()
         self.consults.put(self.ticket, current)
         self._mark_spoken(CONSULT)
-        self._print(out.strip(), tag=tag)
+        self._print(answer, tag=tag)
 
     # -- Ticket ------------------------------------------------------
 

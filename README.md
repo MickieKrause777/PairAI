@@ -199,7 +199,10 @@ Findings are tracked across sessions in `.review/history.json` (inside the
 repo you're running it on); once the same kind of Finding recurs three
 times, it's promoted into `.review/weaknesses.md` as a **Weakness** —
 recurring patterns you're told about proactively at startup ("watching
-for: ...") and that get checked first on every future review.
+for: ...") and that get checked first on every future review. Consults
+feed the same list: each answer names the concept it was about (hidden
+from you), and once three separate Consults were about the same concept,
+it becomes a Weakness too. One long Consult on a topic counts once.
 
 **Budget.** Automatic Nudges are capped at `--budget` calls/hour (default
 15) so an idle afternoon doesn't quietly rack up API cost. Manual Asks are
