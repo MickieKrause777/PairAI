@@ -44,8 +44,9 @@ def test_question_goes_to_consult_even_with_an_open_finding(git_repo):
 
     nav.handle_input("? does a conditional expression evaluate both sides?")
 
-    assert _arg(llm.calls[1], "--append-system-prompt") == (
-        pairai.SYSTEM_PROMPTS["en"]["consult"]
+    assert (
+        _arg(llm.calls[1], "--append-system-prompt")
+        == (pairai.SYSTEM_PROMPTS["en"]["consult"])
     )
     assert nav.open_checks.active().uid == open_finding.uid
     assert nav.open_checks.active().followups == 0
@@ -75,8 +76,9 @@ def test_consult_without_changes_still_gets_project_context(git_repo):
 
     nav.handle_input("? was ist ein Widget?")
 
-    assert _arg(llm.calls[0], "--append-system-prompt") == (
-        pairai.SYSTEM_PROMPTS["de"]["consult"]
+    assert (
+        _arg(llm.calls[0], "--append-system-prompt")
+        == (pairai.SYSTEM_PROMPTS["de"]["consult"])
     )
     assert "**Widget**: a thing." in llm.inputs[0]
 
@@ -104,6 +106,7 @@ def test_consult_sees_work_in_progress_without_consuming_its_review(git_repo):
     assert "def foo(items, x):" in consult_prompt  # touched file
     assert "**Widget**: a thing." in consult_prompt  # project context
     assert len(llm.calls) == 2
-    assert _arg(llm.calls[1], "--append-system-prompt") == (
-        pairai.SYSTEM_PROMPTS["en"]["default"]
+    assert (
+        _arg(llm.calls[1], "--append-system-prompt")
+        == (pairai.SYSTEM_PROMPTS["en"]["default"])
     )

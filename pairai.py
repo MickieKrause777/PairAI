@@ -16,6 +16,8 @@ While it's running:
     Enter        ask the Navigator to review right now
     a + Enter    flag your last change as AI-assisted, then review it
     ? question   consult the Navigator (Tips and facts, never code)
+    ?! question  start a fresh Consult
+    other text   reply to whatever the Navigator said last
 
 Token-saving measures (in this order):
   1. Local linters first  — catch the mechanical stuff for free
@@ -57,6 +59,7 @@ AI_HEURISTIC_MULTIPLIER = 3  # a diff this many times your rolling average size.
 AI_HEURISTIC_FLOOR = 40  # ...and at least this many changed lines...
 WEAKNESS_PROMOTE_THRESHOLD = 3  # ...gets treated as a Flagged (likely AI) change
 CONSULT_TOOLS = "Read,Grep,Glob"  # read-only; see docs/adr/0002
+CONSULT = "consult"  # the Consult's key among the open conversations
 WATCH_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java"}
 IGNORE_PARTS = {
     ".git",
@@ -323,8 +326,10 @@ MSG = {
         "no_git": "Not a git repo — the Navigator needs diffs.",
         "no_claude": "Claude Code CLI not found.",
         "running": "Navigator running",
+        "your_keyboard": "you have the keyboard.",
         "controls": "Enter = ask now · 'a' + Enter = flag last change as "
-        "AI-assisted and ask\n  '? question' = consult · Ctrl-C to quit",
+        "AI-assisted and ask\n  '? question' = consult · '?!' = fresh consult"
+        " · other text = reply · Ctrl-C to quit",
         "info": "speaks up after {idle}s of pause · max {budget} calls/hour"
         " · model: {model}",
         "watching_for": "watching for: {items}",
@@ -341,14 +346,16 @@ MSG = {
         "unanswered_checks": "{n} unanswered Understanding Check(s) from last session",
         "check_resolved": "(understanding check resolved)",
         "check_unresolved": "(understanding check closed — still unclear, worth revisiting)",
+        "consult_reset": "(next question starts a new Consult)",
     },
     "de": {
         "no_git": "Kein Git-Repo — der Navigator braucht Diffs.",
         "no_claude": "Claude Code CLI nicht gefunden.",
         "running": "Navigator laeuft",
+        "your_keyboard": "du hast die Tastatur.",
         "controls": "Enter = jetzt fragen · 'a' + Enter = letzte Aenderung als "
         "KI-unterstuetzt markieren und fragen\n  '? Frage' = Consult · "
-        "Strg-C zum Beenden",
+        "'?!' = neuer Consult · anderer Text = antworten · Strg-C zum Beenden",
         "info": "meldet sich nach {idle}s Pause · max. {budget} Calls/Stunde"
         " · Modell: {model}",
         "watching_for": "achtet auf: {items}",
@@ -365,6 +372,7 @@ MSG = {
         "unanswered_checks": "{n} unbeantwortete Verstaendnisfrage(n) aus der letzten Session",
         "check_resolved": "(Verstaendnisfrage geklaert)",
         "check_unresolved": "(Verstaendnisfrage abgeschlossen — noch unklar, lohnt einen Blick)",
+        "consult_reset": "(die naechste Frage startet einen neuen Consult)",
     },
 }
 
@@ -559,6 +567,14 @@ class Navigator:
         self.weaknesses = self._load_weaknesses()
         self.history = self._load_history()
         self.open_checks = OpenChecks(self.root)
+        self.consult_session = None  # Claude CLI session id of the active Consult
+        self._consult_diff = None  # the diff that session saw last
+        # When the Navigator last spoke in each conversation ("consult" or a
+        # Finding uid), so plain text goes to the latest one (LIFO).
+        # Session-only: Findings carried over from an earlier run count as
+        # older than anything said in this one.
+        self._spoke = {}
+        self._turn = 0
         self.timer = None
         self.pending = set()
 
@@ -651,17 +667,19 @@ class Navigator:
 
     # -- Stage 2: LLM --------------------------------------------------
 
-    def _call_claude(self, prompt, system_prompt, timeout=90, tools=""):
+    def _call_claude(self, prompt, system_prompt, timeout=90, tools="", session=()):
         # The prompt goes over stdin: as an argv entry, one starting with
         # "---" (file context) is parsed as an unknown option, and large
         # context would hit the Windows command-line length limit.
         # `tools` is the complete allowed tool set ("" = none): the no-code
         # rule is enforced by the CLI, not just asked for in the prompt
-        # (see docs/adr/0002).
+        # (see docs/adr/0002). `session` is the CLI's --session-id or
+        # --resume pair; empty means a one-off call.
         return self.llm_runner(
             [
                 "claude",
                 "-p",
+                *session,
                 "--tools",
                 tools,
                 "--append-system-prompt",
@@ -828,7 +846,8 @@ class Navigator:
                 self.raised.add(key)
                 fresh.append(line)
                 self._record_finding(key, line)
-                self.open_checks.add(key, line, is_flagged)
+                entry = self.open_checks.add(key, line, is_flagged)
+                self._mark_spoken(entry.uid)
         if fresh:
             if is_flagged:
                 self._notice(self.msg["ai_flagged_notice"])
@@ -853,44 +872,81 @@ class Navigator:
             self._notice(self.msg["check_unresolved"])
             return
         self.open_checks.mark_followup(entry.uid)
+        self._mark_spoken(entry.uid)
         self._print(verdict)
 
     def consult(self, question):
         """A Consult - the Driver asked the Navigator something directly.
         Never counts against the hourly budget, same principle as Ask. The
-        Navigator may read and search the repo, but nothing more."""
+        Navigator may read and search the repo, but nothing more. The first
+        call starts a Claude CLI session with the full context; follow-ups
+        resume it and only add the diff once it has changed."""
         system_prompt = SYSTEM_PROMPTS[self.lang]["consult"]
         prompt = ""
         diff = self._diff()
-        if diff:
-            prompt += (
-                self._build_context(diff)
-                + f"\n\nCurrent changes:\n\n```diff\n{diff}\n```\n\n"
-            )
+        if self.consult_session:
+            session_id = self.consult_session
+            session = ("--resume", session_id)
+            if diff and diff != self._consult_diff:
+                prompt += f"Current changes:\n\n```diff\n{diff}\n```\n\n"
         else:
-            project = build_project_context(self.root)
-            if project:
-                prompt += "--- Project context ---\n" + project + "\n\n"
+            session_id = str(uuid.uuid4())
+            session = ("--session-id", session_id)
+            if diff:
+                prompt += (
+                    self._build_context(diff)
+                    + f"\n\nCurrent changes:\n\n```diff\n{diff}\n```\n\n"
+                )
+            else:
+                project = build_project_context(self.root)
+                if project:
+                    prompt += "--- Project context ---\n" + project + "\n\n"
         prompt += f"The Driver asks:\n{question}\n"
         code, out, err = self._call_claude(
-            prompt, system_prompt, timeout=180, tools=CONSULT_TOOLS
+            prompt, system_prompt, timeout=180, tools=CONSULT_TOOLS, session=session
         )
         if code != 0:
             detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
             self._notice(f"[error] claude: {detail}")
             return
+        self.consult_session = session_id
+        self._consult_diff = diff
+        self._mark_spoken(CONSULT)
         self._print(out.strip(), tag=self.msg["tag_consult"])
+
+    def _mark_spoken(self, conversation):
+        self._turn += 1
+        self._spoke[conversation] = self._turn
+
+    def _consult_spoke_last(self):
+        """Is the active Consult, rather than an open Finding, the
+        conversation the Navigator spoke in last?"""
+        if not self.consult_session:
+            return False
+        finding = self.open_checks.active()
+        if finding is None:
+            return True
+        return self._spoke.get(CONSULT, 0) > self._spoke.get(finding.uid, 0)
 
     def handle_input(self, text):
         """Route one line typed at the prompt: 'a' always flags-and-asks
         (the documented shortcut, never swallowed as a reply even when a
-        check is open); '? <text>' is a Consult; other non-empty text
-        replies to an open check if there is one; anything else is a plain
-        Ask."""
+        check is open); '? <text>' is a Consult and '?!' starts a fresh
+        one; other non-empty text goes to whichever conversation the
+        Navigator spoke in last (the active Consult or the newest open
+        Finding); anything else is a plain Ask."""
         if text.lower() == "a":
             self.ask(mark_ai=True)
+        elif text.startswith("?!"):
+            self.consult_session = None
+            if text[2:].strip():
+                self.consult(text[2:].strip())
+            else:
+                self._notice(self.msg["consult_reset"])
         elif text.startswith("?") and text[1:].strip():
             self.consult(text[1:].strip())
+        elif text and self._consult_spoke_last():
+            self.consult(text)
         elif text and self.open_checks.active() is not None:
             self.reply(text)
         else:
@@ -950,7 +1006,7 @@ def main():
     obs.schedule(Handler(nav), str(root), recursive=True)
     obs.start()
 
-    print(f"{C['bold']}{msg['running']}{C['off']} — you have the keyboard.")
+    print(f"{C['bold']}{msg['running']}{C['off']} — {msg['your_keyboard']}")
     print(f"{C['grey']}  {root}")
     print(
         f"  {msg['info'].format(idle=nav.idle_seconds, budget=args.budget, model=nav.model)}"

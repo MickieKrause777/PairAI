@@ -43,6 +43,8 @@ While it's running:
 | `Enter` | **Ask** — review whatever's changed, right now |
 | `a` + `Enter` | flag your last change as AI-assisted, then review it |
 | `? <question>` + `Enter` | **Consult** - ask the Navigator something directly |
+| `?! <question>` + `Enter` | start a fresh Consult (`?!` alone just ends the current one) |
+| any other text + `Enter` | reply to whatever the Navigator said last - see below |
 | `Ctrl-C` | quit |
 
 It also speaks up on its own after a pause — see **Nudge** below.
@@ -75,6 +77,19 @@ your question. What you get back depends on what you asked:
 The Navigator sees your current changes and the project context, and may
 read and search the repo to answer, but it can't edit anything. A Consult
 never counts against the hourly budget.
+
+A Consult is a conversation, not a one-off: the Navigator remembers what
+you already asked and the Tips it gave, and sees your diff again whenever
+it has changed. Further `? <question>`s continue it. If it goes in circles,
+`?! <question>` starts a fresh one. For now a Consult lasts until you quit
+PairAI.
+
+**Replying in plain text.** Text without a prefix goes to whatever the
+Navigator spoke in last: the newest open Finding, or the active Consult.
+Answer a Finding and it's closed, and your next plain text goes to the
+conversation before it again. With nothing open, plain text just triggers
+an Ask, like `Enter`. `Enter` and `a` + `Enter` always review, whatever
+conversation is active.
 
 **Before any LLM call, two free/local checks run first:**
 
