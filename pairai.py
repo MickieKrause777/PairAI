@@ -16,6 +16,7 @@ While it's running:
     Enter        ask the Navigator to review right now
     a + Enter    flag your last change as AI-assisted, then review it
     ? question   consult the Navigator (Tips and facts, never code)
+    ?            I'm stuck - each further ? gives a more concrete Tip (max 3)
     ?! question  start a fresh Consult
     other text   reply to whatever the Navigator said last
 
@@ -60,6 +61,7 @@ AI_HEURISTIC_FLOOR = 40  # ...and at least this many changed lines...
 WEAKNESS_PROMOTE_THRESHOLD = 3  # ...gets treated as a Flagged (likely AI) change
 CONSULT_TOOLS = "Read,Grep,Glob"  # read-only; see docs/adr/0002
 CONSULT = "consult"  # the Consult's key among the open conversations
+MAX_TIP_LEVEL = 3  # one more step would be the solution
 WATCH_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java"}
 IGNORE_PARTS = {
     ".git",
@@ -185,14 +187,30 @@ that just needs typing out. Whoever gets the solution learns nothing.
 You may read and search the repository if the context below is not
 enough.
 
+When the Driver is stuck you give a Tip. Tips come in three levels,
+each more concrete than the one before:
+- Level 1: one counter-question, or a pointer to where to look. Name
+  no concept, technique, data structure or complexity yet.
+- Level 2: name the concept, technique, data structure or target
+  complexity that unlocks the problem.
+- Level 3: describe in prose what has to change and in which order -
+  but not how. No names of functions or variables to write, no steps
+  that just need typing out.
+Each message tells you which level to use. Answer at exactly that
+level: never more concrete, and never repeat a Tip you already gave.
+Don't label the level (PairAI shows it) and don't comment on how the
+Driver asked - just give the Tip.
+
 Decide what kind of message this is:
-1. A factual question about a language, library, API or tool: answer
+1. "The Driver is stuck": give one Tip at the level the message names.
+2. A factual question about a language, library, API or tool: answer
    it directly and correctly, and point to the relevant documentation
-   where that helps.
-2. A request for the solution ("how do I solve / implement X?"): don't
-   answer it. Give one Tip instead - a nudge in the right direction,
-   such as a counter-question or the spot worth looking at.
-3. A description of the Driver's own approach: check it. Think about
+   where that helps. Give the fact and nothing else - no Tip about the
+   Driver's code unless they asked for one.
+3. A request for the solution ("how do I solve / implement X?"): treat
+   it as being stuck. Don't answer it; give one Tip at the current
+   level the message names.
+4. A description of the Driver's own approach: check it. Think about
    its time and space complexity in Big O, whether the data structure
    fits the access pattern (arrays, hash maps, sets, linked lists,
    stacks, queues, heaps, trees, tries, graphs and others), system
@@ -201,7 +219,8 @@ Decide what kind of message this is:
    leads the Driver to find it. If it is sound, confirm that in one
    sentence, optionally naming one thing to watch.
 
-At most 4-5 sentences. No preamble, no closing remarks, no praise.""",
+At most 4-5 sentences, fewer when fewer will do. No preamble, no
+closing remarks, no praise.""",
     },
     "de": {
         "default": """Du bist Navigator in einer Pair-Programming-Session. Der Mensch
@@ -299,15 +318,34 @@ Wer die Loesung bekommt, lernt nichts.
 Du darfst das Repository lesen und durchsuchen, wenn der Kontext unten
 nicht reicht.
 
+Wenn der Driver feststeckt, gibst du einen Tipp. Tipps gibt es in drei
+Stufen, jede konkreter als die vorige:
+- Stufe 1: eine Gegenfrage oder ein Hinweis, wo er hinschauen sollte.
+  Nenne noch kein Konzept, keine Technik, keine Datenstruktur und keine
+  Komplexitaet.
+- Stufe 2: das Konzept, die Technik, die Datenstruktur oder die
+  Zielkomplexitaet beim Namen nennen, die das Problem aufschliesst.
+- Stufe 3: in Prosa beschreiben, was sich aendern muss und in welcher
+  Reihenfolge - aber nicht wie. Keine Namen von Funktionen oder
+  Variablen, die geschrieben werden sollen, keine Schritte, die nur
+  noch abgetippt werden muessen.
+Jede Nachricht sagt dir, welche Stufe gilt ("level"). Antworte genau auf
+dieser Stufe: nie konkreter, und wiederhole keinen Tipp, den du schon
+gegeben hast. Nenne die Stufe nicht (PairAI zeigt sie an) und
+kommentiere nicht, wie der Driver gefragt hat - gib einfach den Tipp.
+
 Entscheide, welche Art von Nachricht das ist:
-1. Eine Sachfrage zu einer Sprache, Library, API oder einem Tool:
+1. "The Driver is stuck": Gib einen Tipp auf der Stufe, die die
+   Nachricht nennt.
+2. Eine Sachfrage zu einer Sprache, Library, API oder einem Tool:
    Beantworte sie direkt und korrekt und verweise auf die passende
-   Dokumentation, wo das hilft.
-2. Eine Bitte um die Loesung ("Wie loese / implementiere ich X?"):
-   Beantworte sie nicht. Gib stattdessen einen Tipp - einen Schubs in
-   die richtige Richtung, z.B. eine Gegenfrage oder die Stelle, die
-   einen Blick wert ist.
-3. Eine Beschreibung des eigenen Ansatzes des Drivers: Pruefe ihn.
+   Dokumentation, wo das hilft. Gib die Antwort und nichts weiter -
+   keinen Tipp zum Code des Drivers, ausser er hat darum gebeten.
+3. Eine Bitte um die Loesung ("Wie loese / implementiere ich X?"):
+   Behandle sie, als ob der Driver feststeckt. Beantworte sie nicht,
+   sondern gib einen Tipp auf der aktuellen Stufe, die die Nachricht
+   nennt.
+4. Eine Beschreibung des eigenen Ansatzes des Drivers: Pruefe ihn.
    Denk an seine Zeit- und Speicherkomplexitaet in Big-O-Notation, ob
    die Datenstruktur zum Zugriffsmuster passt (Arrays, Hash-Maps, Sets,
    verkettete Listen, Stacks, Queues, Heaps, Baeume, Tries, Graphen und
@@ -317,7 +355,8 @@ Entscheide, welche Art von Nachricht das ist:
    bringt. Traegt er, bestaetige das in einem Satz, optional mit einem
    Punkt, auf den er achten sollte.
 
-Hoechstens 4-5 Saetze. Keine Einleitung, kein Abschluss, kein Lob.""",
+Hoechstens 4-5 Saetze, weniger wenn weniger reicht. Keine Einleitung,
+kein Abschluss, kein Lob.""",
     },
 }
 
@@ -328,8 +367,8 @@ MSG = {
         "running": "Navigator running",
         "your_keyboard": "you have the keyboard.",
         "controls": "Enter = ask now · 'a' + Enter = flag last change as "
-        "AI-assisted and ask\n  '? question' = consult · '?!' = fresh consult"
-        " · other text = reply · Ctrl-C to quit",
+        "AI-assisted and ask\n  '? question' = consult · '?' = I'm stuck · "
+        "'?!' = fresh consult · other text = reply · Ctrl-C to quit",
         "info": "speaks up after {idle}s of pause · max {budget} calls/hour"
         " · model: {model}",
         "watching_for": "watching for: {items}",
@@ -342,6 +381,10 @@ MSG = {
         "tag_lint": "lint",
         "tag_navigator": "navigator",
         "tag_consult": "consult",
+        "tip": "Tip {n}/{max}",
+        "no_more_tips": "That was the last Tip - the next step would be the "
+        "solution. Instead, explain your approach: what would you try first, "
+        "and why?",
         "calls_left": "{n} calls left",
         "unanswered_checks": "{n} unanswered Understanding Check(s) from last session",
         "check_resolved": "(understanding check resolved)",
@@ -355,7 +398,8 @@ MSG = {
         "your_keyboard": "du hast die Tastatur.",
         "controls": "Enter = jetzt fragen · 'a' + Enter = letzte Aenderung als "
         "KI-unterstuetzt markieren und fragen\n  '? Frage' = Consult · "
-        "'?!' = neuer Consult · anderer Text = antworten · Strg-C zum Beenden",
+        "'?' = ich stecke fest · '?!' = neuer Consult · anderer Text = "
+        "antworten · Strg-C zum Beenden",
         "info": "meldet sich nach {idle}s Pause · max. {budget} Calls/Stunde"
         " · Modell: {model}",
         "watching_for": "achtet auf: {items}",
@@ -368,6 +412,10 @@ MSG = {
         "tag_lint": "lint",
         "tag_navigator": "navigator",
         "tag_consult": "consult",
+        "tip": "Tipp {n}/{max}",
+        "no_more_tips": "Das war der letzte Tipp - der naechste Schritt waere "
+        "die Loesung. Erklaer stattdessen deinen Ansatz: Was wuerdest du "
+        "zuerst versuchen, und warum?",
         "calls_left": "{n} Calls uebrig",
         "unanswered_checks": "{n} unbeantwortete Verstaendnisfrage(n) aus der letzten Session",
         "check_resolved": "(Verstaendnisfrage geklaert)",
@@ -569,6 +617,7 @@ class Navigator:
         self.open_checks = OpenChecks(self.root)
         self.consult_session = None  # Claude CLI session id of the active Consult
         self._consult_diff = None  # the diff that session saw last
+        self._tip_level = 0  # highest Tip level given in this Consult
         # When the Navigator last spoke in each conversation ("consult" or a
         # Finding uid), so plain text goes to the latest one (LIFO).
         # Session-only: Findings carried over from an earlier run count as
@@ -876,11 +925,33 @@ class Navigator:
         self._print(verdict)
 
     def consult(self, question):
-        """A Consult - the Driver asked the Navigator something directly.
-        Never counts against the hourly budget, same principle as Ask. The
-        Navigator may read and search the repo, but nothing more. The first
-        call starts a Claude CLI session with the full context; follow-ups
-        resume it and only add the diff once it has changed."""
+        """A free question in the Consult. If it boils down to "how do I
+        solve this?", the Navigator treats it as being stuck and answers at
+        the current level - without escalating, since only the model can
+        tell what kind of question it is."""
+        level = max(self._tip_level, 1)
+        self._consult(f"Current Tip level: {level}.\nThe Driver asks:\n{question}\n")
+
+    def stuck(self):
+        """'?' alone - the Driver is stuck. Each one escalates the Tip a
+        level; PairAI, not the model, tracks the level."""
+        if self._tip_level >= MAX_TIP_LEVEL:
+            self._mark_spoken(CONSULT)  # the approach it asks for goes here
+            self._print(self.msg["no_more_tips"], tag=self.msg["tag_consult"])
+            return
+        level = self._tip_level + 1
+        tip = self.msg["tip"].format(n=level, max=MAX_TIP_LEVEL)
+        tag = f"{self.msg['tag_consult']} · {tip}"
+        if self._consult(f"The Driver is stuck. Give a level {level} Tip.\n", tag):
+            self._tip_level = level
+
+    def _consult(self, message, tag=None):
+        """One turn of the Consult - the Driver asked the Navigator something
+        directly. Never counts against the hourly budget, same principle as
+        Ask. The Navigator may read and search the repo, but nothing more.
+        The first call starts a Claude CLI session with the full context;
+        follow-ups resume it and only add the diff once it has changed.
+        Returns whether the Navigator answered."""
         system_prompt = SYSTEM_PROMPTS[self.lang]["consult"]
         prompt = ""
         diff = self._diff()
@@ -901,18 +972,19 @@ class Navigator:
                 project = build_project_context(self.root)
                 if project:
                     prompt += "--- Project context ---\n" + project + "\n\n"
-        prompt += f"The Driver asks:\n{question}\n"
+        prompt += message
         code, out, err = self._call_claude(
             prompt, system_prompt, timeout=180, tools=CONSULT_TOOLS, session=session
         )
         if code != 0:
             detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
             self._notice(f"[error] claude: {detail}")
-            return
+            return False
         self.consult_session = session_id
         self._consult_diff = diff
         self._mark_spoken(CONSULT)
-        self._print(out.strip(), tag=self.msg["tag_consult"])
+        self._print(out.strip(), tag=tag or self.msg["tag_consult"])
+        return True
 
     def _mark_spoken(self, conversation):
         self._turn += 1
@@ -931,19 +1003,22 @@ class Navigator:
     def handle_input(self, text):
         """Route one line typed at the prompt: 'a' always flags-and-asks
         (the documented shortcut, never swallowed as a reply even when a
-        check is open); '? <text>' is a Consult and '?!' starts a fresh
-        one; other non-empty text goes to whichever conversation the
+        check is open); '? <text>' is a Consult, '?' alone asks for the
+        next Tip and '?!' starts a fresh one; other non-empty text goes to whichever conversation the
         Navigator spoke in last (the active Consult or the newest open
         Finding); anything else is a plain Ask."""
         if text.lower() == "a":
             self.ask(mark_ai=True)
         elif text.startswith("?!"):
             self.consult_session = None
+            self._tip_level = 0
             if text[2:].strip():
                 self.consult(text[2:].strip())
             else:
                 self._notice(self.msg["consult_reset"])
-        elif text.startswith("?") and text[1:].strip():
+        elif text == "?":
+            self.stuck()
+        elif text.startswith("?"):
             self.consult(text[1:].strip())
         elif text and self._consult_spoke_last():
             self.consult(text)

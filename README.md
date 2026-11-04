@@ -43,6 +43,7 @@ While it's running:
 | `Enter` | **Ask** — review whatever's changed, right now |
 | `a` + `Enter` | flag your last change as AI-assisted, then review it |
 | `? <question>` + `Enter` | **Consult** - ask the Navigator something directly |
+| `?` + `Enter` | "I'm stuck" - get a Tip; each further `?` gets a more concrete one (up to 3) |
 | `?! <question>` + `Enter` | start a fresh Consult (`?!` alone just ends the current one) |
 | any other text + `Enter` | reply to whatever the Navigator said last - see below |
 | `Ctrl-C` | quit |
@@ -67,12 +68,25 @@ your question. What you get back depends on what you asked:
 - **A fact** ("what does `zip` do with inputs of different length?") is
   answered directly, with a pointer to the docs where useful.
 - **A request for the solution** ("how do I make this fast?") is not
-  answered. You get a Tip instead: a counter-question or the spot worth
-  looking at.
+  answered. It counts as being stuck: you get a Tip at your current level
+  (see below).
 - **Your own approach** ("I'd turn `items` into a set once, then loop -
   does that hold?") gets checked for complexity, data structures, design
   and best practices. If it has a weak spot you get a question that leads
   you there; if it's sound, a one-line confirmation.
+
+**Stuck? Type `?` alone.** You don't need to know what to ask. Each `?`
+in the same Consult gets you one level more help, and the header shows
+where you are (`Tip 2/3`):
+
+1. a counter-question, or a pointer to where to look
+2. the concept, technique, data structure or target complexity to read up on
+3. in prose, what has to change and in which order - but not how
+
+There is no level 4: the next step would be the solution, so a fourth `?`
+asks you to explain your approach instead. Your answer goes to the
+Consult, where it gets checked like any other approach. `?!` starts a
+fresh Consult back at level 1.
 
 The Navigator sees your current changes and the project context, and may
 read and search the repo to answer, but it can't edit anything. A Consult

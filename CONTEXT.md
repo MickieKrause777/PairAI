@@ -17,7 +17,7 @@ A single flagged observation the Navigator raises about the Driver's code — on
 _Avoid_: Issue, comment, suggestion (suggestion implies a proposed fix, which the Navigator never gives)
 
 **Tip**:
-A nudge the Navigator gives when the Driver is stuck or asks for help, in a reply or a Consult - a counter-question, a spot worth looking at, or naming a data structure, technique, complexity target or design principle - that points the way without handing over the solution.
+A nudge the Navigator gives when the Driver is stuck or asks for help, in a reply or a Consult - a counter-question, a spot worth looking at, or naming a data structure, technique, complexity target or design principle - that points the way without handing over the solution. When the Driver is stuck in a Consult, Tips escalate through three levels (counter-question or pointer, then the named concept or target complexity, then what has to change and in which order but not how); there is no fourth, because it would be the solution.
 _Avoid_: hint, answer, fix
 
 **Severity**:
