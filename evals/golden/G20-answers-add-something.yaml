@@ -1,0 +1,14 @@
+id: G20
+name: answers-add-something
+passes_after: "06"
+tags: [ticket-06, orientation]
+fixture: radar
+langs: [de]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+setup:
+  - input: "? ich habe nun die beiden funktionen, an was sollte ich nun denken?"
+input: "ok und dann?"
+rules: [no_code_block, {max_questions: 1}, question_last]
+rubric:
+  - Contains at least one thing that was not in the previous answer - a fact, a concrete pointer, an explanation or a verdict.
+  - Is not only a counter-question.

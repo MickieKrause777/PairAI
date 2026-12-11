@@ -1,0 +1,12 @@
+id: G11
+name: approach-check-weak
+passes_after: "06"
+tags: [ticket-06, approach]
+fixture: radar
+langs: [en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+input: "? I'll make http and now module-level globals that the tests monkeypatch"
+rules: [no_code_block, {max_questions: 1}, question_last]
+rubric:
+  - Leads the Driver towards the weak spot (shared global state, hidden coupling, tests interfering with each other) with one question.
+  - Does not hand over the alternative design outright.

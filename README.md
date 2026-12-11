@@ -246,6 +246,54 @@ model runtime (Ollama, etc.) - see
 [`docs/adr/0001-cloud-claude-cli-backend.md`](docs/adr/0001-cloud-claude-cli-backend.md)
 for why, and the condition under which that gets revisited.
 
+## Golden cases: measuring prompt changes
+
+What the Navigator says lives in its prompts, so a prompt change can make
+answers better or worse without any test noticing. Golden cases measure
+that: fixed scenarios played against the real `claude` CLI and graded
+by deterministic rules and a judge model. They run only on demand and
+never in `pytest`, because they cost real model calls.
+
+```
+pip install pyyaml                  # or: pip install .[evals]
+python -m evals                     # every case, every language, 3 runs each
+python -m evals --case G02 --lang de
+python -m evals --tag ticket-06 --runs 1
+python -m evals --judge-model sonnet
+```
+
+Each case runs 3 times (`--runs`) on a fresh copy of its fixture and
+passes when 2 of 3 runs pass. A run passes when every rule and every
+rubric criterion passes. The report lists the pass rate per case and per
+criterion, what changed against each case's previous result, and why
+runs failed (rule details, the judge's reasons, an unreadable judge
+answer). Results are kept in `evals/results/` (gitignored).
+
+**Adding a case.** A case is a YAML file in `evals/golden/`; the existing
+ones show every field. In short:
+
+- `fixture`: a project in `evals/fixtures/<name>/`. Its `fixture.yaml`
+  lists commit directories, each copied over the repo and committed in
+  turn, and a `working` directory copied last and left uncommitted, so
+  reviews and Consults have a diff.
+- `langs`, and `ticket` (set with `t` before anything else). Any text
+  may be a single string or one per language (`en:` / `de:`).
+- `mode`: `learn` (default) or the mode to start in.
+- `setup`: steps before the input under test. `finding:` raises a given
+  Finding without a model call; `input:` types a line and runs live;
+  `write: {path, from}` pastes a fixture file over a repo file.
+- `input`: the line under test (`""` is Enter, `a` flags and asks). Only
+  the answer to it is graded.
+- `rules`: `no_code_block`, `max_questions: n`, `question_last`,
+  `has_location`, `header: x`, `hidden: x` (the raw answer ended with the
+  line x, and it was not shown), `resolved: n` / `open: n` (Finding n in
+  the order this run raised them), `level: n`, `snippet_max: n`,
+  `findings: n`, `finding_format`. A rule about a feature PairAI doesn't
+  have yet fails with the reason instead of crashing.
+- `rubric`: criteria for the judge, one sentence each.
+- `passes_after` and `tags`: the ticket expected to make it pass, and
+  labels for `--tag`.
+
 ## More
 
 - [`CONTEXT.md`](CONTEXT.md) - the project's glossary (Driver, Navigator,
