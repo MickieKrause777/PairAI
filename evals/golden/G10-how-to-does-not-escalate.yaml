@@ -1,0 +1,13 @@
+id: G10
+name: how-to-does-not-escalate
+passes_after: baseline
+tags: [baseline, ticket-08, escalation]
+fixture: radar
+langs: [en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+input: "? how do I implement first_run?"
+# No Tip was given before, so a turn that does not escalate leaves level 0.
+rules: [{level: 0}, no_code_block, {max_questions: 1}]
+rubric:
+  - Treats it as being stuck and answers at the current level.
+  - Does not describe the implementation.

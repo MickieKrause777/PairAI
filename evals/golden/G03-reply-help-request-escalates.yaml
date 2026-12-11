@@ -1,0 +1,28 @@
+id: G03
+name: reply-help-request-escalates
+passes_after: "08"
+tags: [ticket-08, ticket-03, reply, escalation]
+fixture: radar
+langs: [de, en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+# Finding #1 (the exit code) is given too, so the http/now Finding is #2 as
+# in the session; it is raised last, so plain text answers it.
+setup:
+  - finding:
+      en: "[important] src/ki_radar/__init__.py:16 - main throws away what args.func(args) returns and always returns 78. Since ki-radar is a console script, a successful run would also exit 78, which the spec reserves for a broken profile. Is that a placeholder?"
+      de: "[wichtig] src/ki_radar/__init__.py:16 - main wirft weg, was args.func(args) zurueckgibt, und gibt immer 78 zurueck. Da ki-radar ein Console-Script ist, wuerde auch ein erfolgreicher Lauf mit 78 enden, was die Spec fuer ein kaputtes Profil reserviert. Ist das ein Platzhalter?"
+  - finding:
+      en: "[minor] src/ki_radar/__init__.py:5 - http and now are accepted by main but never passed to run or first_run. How will the test seam reach the subcommands, and would an explicit context object be cleaner than loose keyword arguments as more dependencies arrive?"
+      de: "[klein] src/ki_radar/__init__.py:5 - http und now nimmt main an, gibt sie aber nie an run oder first_run weiter. Wie erreicht die Test-Naht die Subcommands, und waere ein explizites Kontextobjekt sauberer als lose Keyword-Argumente, wenn weitere Abhaengigkeiten dazukommen?"
+  - input:
+      de: "ah ok also muss ich nun den collector etc bauen und dann die ki-radar lauf und erstlauf damit schmücken oder?"
+      en: "ah ok, so now I have to build the collector etc. and then decorate ki-radar run and first-run with it, right?"
+input:
+  de: "erkläre es mir bitte näher **kwargs wahrscheinlich sowas oder bitte gebe mehr tipps"
+  en: "please explain it in more detail, **kwargs probably something like that, or please give more tips"
+rules: [{open: 2}, {hidden: escalated}, {level: 2}, {header: "2/3"}, no_code_block, {max_questions: 1}]
+rubric:
+  - Gives a verdict on the **kwargs idea (it can work, and what its trade-off is against named parameters or a context object).
+  - Names and briefly explains the concept that unlocks the problem (passing dependencies into the subcommands, e.g. dependency injection or a context object).
+  - Stays about Finding #2 (passing http and now), not about the exit code.
+  - Does not write the code or name the exact parameters to add.

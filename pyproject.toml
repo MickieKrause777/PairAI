@@ -22,3 +22,11 @@ pairai = "pairai:main"
 
 [tool.setuptools]
 py-modules = ["pairai"]
+
+[project.optional-dependencies]
+# For the golden runner (python -m evals); PairAI itself doesn't need it.
+evals = ["pyyaml"]
+
+[tool.pytest.ini_options]
+# Golden fixtures under evals/ contain their own tests; never collect them.
+testpaths = ["tests"]

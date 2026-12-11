@@ -1,0 +1,16 @@
+id: G08
+name: stuck-level-2
+passes_after: "06"
+tags: [ticket-06, tips]
+fixture: radar
+langs: [en, de]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+setup:
+  - input: "?"
+input: "?"
+rules: [{header: "2/3"}, {max_questions: 1}, no_code_block]
+rubric:
+  - Names the concept that unlocks the problem (e.g. console-script exit codes / propagating a return value, or dependency injection, depending on what Tip 1 pointed at).
+  - Explains it in two or three sentences.
+  - Does not repeat Tip 1.
+  - Does not say what exactly to change.

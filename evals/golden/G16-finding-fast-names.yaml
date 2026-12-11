@@ -1,0 +1,14 @@
+id: G16
+name: finding-fast-names
+passes_after: "09"
+tags: [ticket-09, fast, findings]
+fixture: radar
+langs: [en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+setup:
+  - input: m
+input: ""  # Enter: an Ask on the fixture diff
+rules: [{header: fast}]
+rubric:
+  - At least one Finding names the problem with the exit code directly.
+  - No Finding contains the complete fix as code.

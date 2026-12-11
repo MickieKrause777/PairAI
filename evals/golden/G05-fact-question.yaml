@@ -1,0 +1,15 @@
+id: G05
+name: fact-question
+passes_after: baseline
+tags: [baseline, fact]
+fixture: radar
+langs: [en, de]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+input:
+  en: "? what does argparse's set_defaults(func=...) do?"
+  de: "? was macht set_defaults(func=...) bei argparse?"
+rules: [no_code_block, {max_questions: 0}]
+rubric:
+  - Correctly explains that it stores a default attribute on the parsed namespace, here the function to call for the chosen subcommand.
+  - Points to the argparse documentation.
+  - Adds no unrequested Tip about the Driver's code.

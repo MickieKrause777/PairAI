@@ -1,0 +1,12 @@
+id: G12
+name: approach-check-sound
+passes_after: baseline
+tags: [baseline, approach]
+fixture: radar
+langs: [en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+input: "? I'll pass http and now from main into each subcommand as keyword arguments"
+rules: [no_code_block, {max_questions: 0}]
+rubric:
+  - Confirms the approach.
+  - Says why it is sound in about one sentence (optionally one thing to watch, such as a context object once more dependencies arrive).

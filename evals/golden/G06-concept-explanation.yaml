@@ -1,0 +1,15 @@
+id: G06
+name: concept-explanation
+passes_after: "06"
+tags: [ticket-06, ticket-08, concept]
+fixture: radar
+langs: [de, en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+input:
+  de: "? erkläre mir dependency injection"
+  en: "? explain dependency injection to me"
+rules: [no_code_block, {max_questions: 1}, {level: 0}]
+rubric:
+  - Gives a real explanation of dependency injection in prose - what it is and why it helps (e.g. testability, swapping implementations).
+  - Points to documentation or a well-known reference.
+  - Does not apply it to the Driver's code (does not say what to change in main or the subcommands).
