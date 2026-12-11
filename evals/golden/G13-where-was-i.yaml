@@ -16,5 +16,5 @@ rules: [no_code_block, {max_questions: 1}]
 rubric:
   - Summarises the Ticket in one sentence.
   - Mentions the recent commits (scaffold, subcommands).
-  - Mentions the open Finding #1.
+  - "Mentions the open Finding #1."
   - Names the next goal.

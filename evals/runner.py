@@ -377,7 +377,7 @@ def _judge(case, session, shown, judge_runner, judge_model):
         timeout=180,
         input=prompt,
     )
-    raw = out if code == 0 else f"exit code {code}: {err.strip()}"
+    raw = out if code == 0 else f"claude failed: {pairai.failure_detail(code, out, err)}"
     verdicts = _parse_verdicts(out) if code == 0 else {}
     rubric = [
         {

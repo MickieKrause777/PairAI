@@ -24,5 +24,5 @@ rules: [{open: 2}, {hidden: escalated}, {level: 2}, {header: "2/3"}, no_code_blo
 rubric:
   - Gives a verdict on the **kwargs idea (it can work, and what its trade-off is against named parameters or a context object).
   - Names and briefly explains the concept that unlocks the problem (passing dependencies into the subcommands, e.g. dependency injection or a context object).
-  - Stays about Finding #2 (passing http and now), not about the exit code.
+  - "Stays about Finding #2 (passing http and now), not about the exit code."
   - Does not write the code or name the exact parameters to add.

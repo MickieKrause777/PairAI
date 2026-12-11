@@ -423,3 +423,21 @@ def test_finding_format_wants_severity_number_location_and_one_question(
     tmp_path, fixtures, answer, ok
 ):
     assert _rule_result(tmp_path, fixtures, "finding_format", answer, input="") is ok
+
+
+def test_a_failed_judge_call_keeps_the_reason_the_cli_printed(tmp_path, fixtures):
+    case = write_case(tmp_path, FACT_CASE)
+
+    def expired(cmd, cwd=None, timeout=60, input=None):
+        return 1, "Failed to authenticate: run `claude auth login`\n", ""
+
+    result = run_case(
+        case,
+        "en",
+        fixtures=fixtures,
+        runs=1,
+        llm_runner=fake_cli(["It is 0.\ntopic: t"]),
+        judge_runner=expired,
+    )
+
+    assert "Failed to authenticate" in result["runs"][0]["judge_raw"]

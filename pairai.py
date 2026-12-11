@@ -550,6 +550,16 @@ def run(cmd, cwd=None, timeout=60, input=None):
         return 1, "", ""
 
 
+def failure_detail(code, out, err):
+    """Why a command failed, in one line: the first line of stderr, else
+    of stdout (`claude -p` reports an expired login there), else the exit
+    code."""
+    for text in (err, out):
+        if text.strip():
+            return text.strip().splitlines()[0]
+    return f"exit code {code}"
+
+
 def have(tool):
     return shutil.which(tool) is not None
 
@@ -1026,7 +1036,7 @@ class Navigator:
         system_prompt = SYSTEM_PROMPTS[self.lang]["flagged" if flagged else "default"]
         code, out, err = self._call_claude(prompt, system_prompt)
         if code != 0:
-            detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
+            detail = failure_detail(code, out, err)
             return f"[error] claude: {detail}"
         return out.strip()
 
@@ -1310,7 +1320,7 @@ class Navigator:
             self._notice(self.msg["consult_gone"])
             return self._consult(ticket, question)
         if code != 0:
-            detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
+            detail = failure_detail(code, out, err)
             self._notice(f"[error] claude: {detail}")
             return
         answer, topic = split_topic(out)
@@ -1554,7 +1564,7 @@ class Navigator:
         if "Could not resolve to an issue" in err:
             raise TicketError(self.msg["no_issue"].format(n=number))
         if code != 0:
-            detail = err.strip().splitlines()[0] if err.strip() else f"exit code {code}"
+            detail = failure_detail(code, out, err)
             raise TicketError(self.msg["gh_failed"].format(detail=detail))
         return json.loads(out)
 

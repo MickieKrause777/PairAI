@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+import pairai
 from evals.report import format_report
 from evals.runner import load_case, run_case
 
@@ -38,6 +39,7 @@ def main(argv=None):
     ]
     if not plays:
         sys.exit("no golden case matches")
+    _check_cli(args.judge_model)
 
     results = []
     for case, lang in plays:
@@ -58,6 +60,18 @@ def main(argv=None):
     path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     print(format_report(results, previous=previous))
     print(f"\nresults: {path}")
+
+
+def _check_cli(model):
+    """Stop before spending anything when the claude CLI can't answer (not
+    installed, login expired): otherwise every run fails the same way."""
+    code, out, err = pairai.run(
+        ["claude", "-p", "--tools", "", "--model", model],
+        timeout=120,
+        input="Reply with OK.",
+    )
+    if code != 0:
+        sys.exit(f"claude CLI not usable: {pairai.failure_detail(code, out, err)}")
 
 
 def _latest_results():
