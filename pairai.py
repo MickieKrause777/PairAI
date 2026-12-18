@@ -41,7 +41,7 @@ import sys
 import time
 import uuid
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from threading import Timer
 
@@ -181,26 +181,12 @@ Format:
 
 Severity is one of: blocker, important, minor.
 No preamble, no closing remarks, no encouragement.""",
-        "reply": """You are the Navigator, evaluating whether the Driver's reply
-demonstrates real understanding of a change you questioned earlier.
-
-Absolute rule: you never write code, never give the answer yourself.
-
-If the reply shows genuine understanding, reply with exactly: RESOLVED
-
-If the Driver is stuck, asks for help, or the gap is a missing concept,
-give one tip first: a nudge in the right direction, such as naming a
-data structure, an algorithmic technique, the complexity to aim for, or
-a design principle. A tip points the way but never hands over the
-solution. Then ask exactly one follow-up question.
-
-Otherwise, ask exactly one follow-up question that probes the specific gap
-in their explanation.
-
-At most two sentences, no preamble, no code.""",
         "consult": """You are the Navigator in a pair-programming session. The human
 holds the keyboard - you don't. Right now the Driver has asked you
-something directly: this is a Consult.
+something directly: this is a Consult. It is the one conversation of
+the session: when your review raises Findings (one-line questions about
+a spot in the code), they are listed in the message that follows them,
+and the Driver answers them here too.
 
 Absolute rule: you never write code. No snippet, no corrected line, no
 pseudocode, no code example - not even for a different problem. And you
@@ -246,16 +232,33 @@ Decide what kind of message this is:
    coding best practices. If it has a weak spot, ask one question that
    leads the Driver to find it. If it is sound, confirm that in one
    sentence, optionally naming one thing to watch.
+5. "The Driver replies to this Finding": judge the reply on its
+   content, with the code in view (read the files if the context is not
+   enough), not on its wording - a short, informal answer that gets the
+   point is right. Judge only the point the Finding raised: a reply
+   that fixes or explains it is right even if other parts of the code
+   still need work, which are no part of this Finding. If it is right,
+   confirm it and say in one sentence why it is right; ask nothing
+   further about that point. If it is wrong or misses part of the point,
+   say which part is missing and give one Tip at the current level the
+   message names. If the Driver asks for help instead of answering
+   ("explain it in more detail", "give me more tips"), treat it as being
+   stuck and give one Tip at the current level.
 
 At most 4-5 sentences, fewer when fewer will do. No preamble, no
 closing remarks, no praise.
+
+When you answer a reply to a Finding, end with one more line, exactly
+"resolved: yes" if the reply shows the Driver understood the point, or
+"resolved: no" otherwise. PairAI hides it and closes the Finding on
+"yes".
 
 End every answer with one more line, exactly "topic: <slug>": the
 concept the Driver's message is about, as a short kebab-case name such
 as set-membership or base-case - the concept, not the Driver's code. If
 the message lists known topics, use the one that fits rather than a new
-name for the same thing. PairAI hides this line from the Driver, and it
-does not count towards the sentence limit.""",
+name for the same thing. PairAI hides this line from the Driver. Neither
+hidden line counts towards the sentence limit.""",
     },
     "de": {
         "default": """Du bist Navigator in einer Pair-Programming-Session. Der Mensch
@@ -335,26 +338,12 @@ Format:
 
 Schweregrad ist eines von: blocker, wichtig, klein.
 Keine Einleitung, kein Abschluss, keine Ermutigung.""",
-        "reply": """Du bist Navigator und pruefst, ob die Antwort des Drivers
-echtes Verstaendnis fuer eine Aenderung zeigt, die du zuvor hinterfragt hast.
-
-Absolute Regel: Du schreibst niemals Code, gibst niemals die Antwort selbst.
-
-Wenn die Antwort echtes Verstaendnis zeigt, antworte exakt: RESOLVED
-
-Wenn der Driver feststeckt, um Hilfe bittet oder ihm ein Konzept fehlt,
-gib zuerst einen Tipp: einen Schubs in die richtige Richtung, z.B. eine
-Datenstruktur, eine algorithmische Technik, die anzustrebende
-Komplexitaet oder ein Designprinzip beim Namen nennen. Ein Tipp zeigt
-den Weg, verraet aber nie die Loesung. Dann stelle genau eine Rueckfrage.
-
-Sonst stelle genau eine Rueckfrage, die gezielt die Luecke in der Erklaerung
-prueft.
-
-Hoechstens zwei Saetze, keine Einleitung, kein Code.""",
         "consult": """Du bist Navigator in einer Pair-Programming-Session. Der Mensch
 hat die Tastatur - du nicht. Gerade hat dich der Driver direkt etwas
-gefragt: Das ist ein Consult.
+gefragt: Das ist ein Consult. Er ist das eine Gespraech der Session:
+Wenn dein Review Findings meldet (einzeilige Fragen zu einer Stelle im
+Code), stehen sie in der Nachricht, die ihnen folgt, und der Driver
+beantwortet sie ebenfalls hier.
 
 Absolute Regel: Du schreibst niemals Code. Kein Snippet, keine
 korrigierte Zeile, kein Pseudocode, kein Codebeispiel - auch nicht fuer
@@ -407,17 +396,36 @@ Entscheide, welche Art von Nachricht das ist:
    Schwachstelle, stelle eine Frage, die den Driver selbst darauf
    bringt. Traegt er, bestaetige das in einem Satz, optional mit einem
    Punkt, auf den er achten sollte.
+5. "The Driver replies to this Finding": Beurteile die Antwort nach
+   ihrem Inhalt, mit dem Code vor Augen (lies die Dateien, wenn der
+   Kontext nicht reicht), nicht nach ihrer Formulierung - eine kurze,
+   lockere Antwort, die den Punkt trifft, ist richtig. Beurteile nur
+   den Punkt, den das Finding angesprochen hat: Eine Antwort, die ihn
+   behebt oder erklaert, ist richtig, auch wenn andere Teile des Codes
+   noch Arbeit brauchen - die gehoeren nicht zu diesem Finding. Ist sie
+   richtig, bestaetige das und sag in einem Satz, warum sie richtig ist;
+   frag zu diesem Punkt nichts weiter. Ist sie falsch oder trifft nur
+   einen Teil, sag, welcher Teil fehlt, und gib einen Tipp auf der
+   aktuellen Stufe, die die Nachricht nennt. Bittet der Driver um Hilfe
+   statt zu antworten ("erklaer es genauer", "gib mir mehr Tipps"),
+   behandle es, als ob er feststeckt, und gib einen Tipp auf der
+   aktuellen Stufe.
 
 Hoechstens 4-5 Saetze, weniger wenn weniger reicht. Keine Einleitung,
 kein Abschluss, kein Lob.
+
+Beantwortest du eine Antwort auf ein Finding, ende mit einer weiteren
+Zeile, genau "resolved: yes", wenn die Antwort zeigt, dass der Driver
+den Punkt verstanden hat, sonst "resolved: no". PairAI blendet sie aus
+und schliesst das Finding bei "yes".
 
 Beende jede Antwort mit einer weiteren Zeile, genau "topic: <slug>": das
 Konzept, um das es in der Nachricht des Drivers geht, als kurzer
 englischer kebab-case-Name wie set-membership oder base-case - das
 Konzept, nicht der Code des Drivers. Nennt die Nachricht bekannte Topics
 ("Known topics"), nimm das passende statt eines neuen Namens fuer
-dasselbe. PairAI blendet diese Zeile fuer den Driver aus, und sie zaehlt
-nicht zum Satzlimit.""",
+dasselbe. PairAI blendet diese Zeile fuer den Driver aus. Keine der
+beiden ausgeblendeten Zeilen zaehlt zum Satzlimit.""",
     },
 }
 
@@ -450,7 +458,7 @@ MSG = {
         "calls_left": "{n} calls left",
         "unanswered_checks": "{n} unanswered Understanding Check(s) from last session",
         "check_resolved": "(understanding check resolved)",
-        "check_unresolved": "(understanding check closed — still unclear, worth revisiting)",
+        "finding_resolved": "(Finding resolved)",
         "consult_reset": "(next question starts a new Consult)",
         "consult_continues": "(Consult continues{at} - '?!' starts a fresh one)",
         "consult_at": " at {tip}",
@@ -500,7 +508,7 @@ MSG = {
         "calls_left": "{n} Calls uebrig",
         "unanswered_checks": "{n} unbeantwortete Verstaendnisfrage(n) aus der letzten Session",
         "check_resolved": "(Verstaendnisfrage geklaert)",
-        "check_unresolved": "(Verstaendnisfrage abgeschlossen — noch unklar, lohnt einen Blick)",
+        "finding_resolved": "(Finding geklaert)",
         "consult_reset": "(die naechste Frage startet einen neuen Consult)",
         "consult_continues": "(Consult geht weiter{at} - '?!' startet einen neuen)",
         "consult_at": " bei {tip}",
@@ -688,17 +696,54 @@ def _issue_text(issue):
     return "\n".join(lines)
 
 
-def split_topic(answer):
-    """A Consult answer without its closing `topic: <slug>` line, and the
-    slug (None when the line is missing)."""
+# The hidden lines a Consult answer closes with. Any short closing line with
+# one of these labels is hidden; only its value has to have the right shape, so
+# an odd topic never costs the verdict above it. A longer line is a sentence
+# meant for the Driver.
+HIDDEN_LABEL = re.compile(r"[\W_]*(topic|resolved)[\W_]*:(.*)", re.IGNORECASE)
+HIDDEN_LINE_MAX = 60
+# A topic may come as a few separate words instead of the slug asked for.
+_SLUG = r"[a-z0-9]+(?:-+[a-z0-9]+)*"
+TOPIC_VALUE = re.compile(rf"[\W_]*({_SLUG}(?:[ _]+{_SLUG}){{0,3}})[\s*_`.]*")
+RESOLVED_VALUE = re.compile(r"[\W_]*(?:yes|ja|true)(?![a-z0-9]).*")
+
+
+def hidden_value(name, text):
+    """What a hidden line says: the topic's slug, or "yes" or "no" for
+    `resolved`. None when a topic can't be read as a slug."""
+    text = text.lower()
+    if name == "resolved":
+        return "yes" if RESOLVED_VALUE.fullmatch(text) else "no"
+    topic = TOPIC_VALUE.fullmatch(text)
+    return re.sub(r"[ _]+", "-", topic.group(1)) if topic else None
+
+
+def split_hidden(answer):
+    """A Consult answer without the hidden lines it closes with (in any
+    order, stray markdown around them tolerated), and their values by name:
+    the `topic: <slug>` and the `resolved: yes|no` verdict on a Finding."""
     lines = answer.strip().splitlines()
-    if lines:
-        topic = re.fullmatch(
-            r"\W*topic:\s*([a-z0-9][a-z0-9-]*)\W*", lines[-1], re.IGNORECASE
-        )
-        if topic:
-            return "\n".join(lines[:-1]).strip(), topic.group(1).lower()
-    return answer.strip(), None
+    hidden = {}
+    end = len(lines)  # where the visible part ends
+    for i in range(len(lines) - 1, -1, -1):
+        label = HIDDEN_LABEL.fullmatch(lines[i])
+        name = label.group(1).lower() if label else None
+        if name and name not in hidden and len(lines[i]) <= HIDDEN_LINE_MAX:
+            hidden[name] = hidden_value(name, label.group(2))
+            end = i
+        elif re.search(r"[^\W_]", lines[i]):
+            break  # text: the visible part
+    # A rule or an opening fence that only set the hidden lines apart goes
+    # with them; a fence closing a visible code block stays.
+    fenced = any(line.strip().startswith("```") for line in lines[end:])
+    visible = lines[:end]
+    while visible and (
+        re.fullmatch(r"\s*[-*_]*\s*", visible[-1])
+        or (fenced and visible[-1].strip().startswith("```"))
+    ):
+        fenced = fenced and not visible[-1].strip()
+        visible.pop()
+    return "\n".join(visible).strip(), hidden
 
 
 class TicketError(Exception):
@@ -714,7 +759,6 @@ class OpenCheck:
     text: str
     flagged: bool
     resolved: bool = False
-    followups: int = 0
 
 
 class OpenChecks:
@@ -735,7 +779,10 @@ class OpenChecks:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             return []
-        return [OpenCheck(**e) for e in raw]
+        # Fields an older version wrote and this one no longer has (such
+        # as `followups`) are dropped.
+        known = {f.name for f in fields(OpenCheck)}
+        return [OpenCheck(**{k: v for k, v in e.items() if k in known}) for e in raw]
 
     def _save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -764,12 +811,6 @@ class OpenChecks:
                 entry.resolved = True
         self._save()
 
-    def mark_followup(self, uid):
-        for entry in self.items:
-            if entry.uid == uid:
-                entry.followups += 1
-        self._save()
-
     def open_count(self):
         """How many Flagged Understanding Checks are still unanswered."""
         return sum(1 for e in self.items if e.flagged and not e.resolved)
@@ -779,12 +820,14 @@ class OpenChecks:
 class Consult:
     """One Consult: the Claude CLI session it runs in, the highest Tip
     level given so far and the topics already counted towards a Weakness
-    (each once per Consult). What the session saw last is session-only, so
-    the first turn after a restart sends the diff and Ticket again."""
+    (each once per Consult) and the open Findings it has seen. The diff,
+    Ticket and known topics it saw last are session-only, so the first turn
+    after a restart sends those again."""
 
     session: str
     level: int = 0
     topics: list = field(default_factory=list)  # slugs counted in this Consult
+    findings: list = field(default_factory=list)  # uids of open Findings it saw
     diff: str = ""  # the diff the session saw last
     ticket: list = field(default_factory=list)  # the Ticket parts it saw last
     known: str = ""  # the known-topics line it saw last
@@ -807,6 +850,7 @@ class Consults:
                     session=str(e["session"]),
                     level=int(e["level"]),
                     topics=[str(t) for t in e.get("topics", [])],
+                    findings=[str(uid) for uid in e.get("findings", [])],
                 )
                 for ticket, e in raw.items()
             }
@@ -817,7 +861,12 @@ class Consults:
 
     def _save(self):
         persisted = {
-            ticket: {"session": c.session, "level": c.level, "topics": c.topics}
+            ticket: {
+                "session": c.session,
+                "level": c.level,
+                "topics": c.topics,
+                "findings": c.findings,
+            }
             for ticket, c in self.items.items()
             if ticket is not None
         }
@@ -1057,16 +1106,6 @@ class Navigator:
             parts.append("--- Project context ---\n" + project)
         return "\n\n".join(parts)
 
-    def _ask_reply(self, entry, reply_text):
-        prompt = (
-            f"The Navigator asked:\n{entry.text}\n\nThe Driver replied:\n{reply_text}\n"
-        )
-        system_prompt = SYSTEM_PROMPTS[self.lang]["reply"]
-        code, out, _err = self._call_claude(prompt, system_prompt)
-        if code != 0:
-            return None
-        return out.strip()
-
     # -- Output ----------------------------------------------------
 
     def _notice(self, text):
@@ -1212,26 +1251,12 @@ class Navigator:
             self._print("\n".join(fresh))
 
     def reply(self, text):
-        """A Driver reply to the most recently asked open Finding. Never
-        counts against the hourly budget — replying is a deliberate action,
-        same principle as manual Ask."""
+        """A Driver reply to the most recently asked open Finding: a turn
+        of the active Ticket's Consult, which judges it with the code in
+        view."""
         entry = self.open_checks.active()
-        if not entry:
-            return
-        verdict = self._ask_reply(entry, text)
-        if verdict is None:
-            return
-        if verdict.strip().upper().startswith("RESOLVED"):
-            self.open_checks.resolve(entry.uid)
-            self._notice(self.msg["check_resolved"])
-            return
-        if entry.followups >= 1:
-            self.open_checks.resolve(entry.uid)
-            self._notice(self.msg["check_unresolved"])
-            return
-        self.open_checks.mark_followup(entry.uid)
-        self._mark_spoken(entry.uid)
-        self._print(verdict)
+        if entry:
+            self._consult(self._ticket_context(), text, finding=entry)
 
     def consult(self, question):
         """A free question in the active Ticket's Consult."""
@@ -1251,9 +1276,11 @@ class Navigator:
         else:
             self._notice(self.msg["consult_reset"])
 
-    def _consult(self, ticket, question):
+    def _consult(self, ticket, question, finding=None):
         """One turn of the active Ticket's Consult - the Driver asked the
-        Navigator something directly (`question`), or is stuck (None).
+        Navigator something directly (`question`), replied to an open
+        `finding` with it, or is stuck (None). The model says whether a
+        reply resolves the Finding.
         Being stuck escalates the Tip a level; PairAI, not the model,
         tracks the level. A question that boils down to "how do I solve
         this?" is answered at the current level without escalating, since
@@ -1261,7 +1288,8 @@ class Navigator:
         Never counts against the hourly budget, same principle as Ask. The
         Navigator may read and search the repo, but nothing more. The first
         call starts a Claude CLI session with the full context; follow-ups
-        resume it and only add the diff and Ticket parts once they changed."""
+        resume it and only add the diff and Ticket parts once they changed,
+        and Findings raised since the last turn."""
         current = self.consults.get(self.ticket)
         level = current.level if current else 0
         if question is None:
@@ -1274,9 +1302,14 @@ class Navigator:
             tip = self.msg["tip"].format(n=level, max=MAX_TIP_LEVEL)
             tag = f"{self.msg['tag_consult']} · {tip}"
         else:
-            message = (
-                f"Current Tip level: {max(level, 1)}.\nThe Driver asks:\n{question}\n"
-            )
+            message = f"Current Tip level: {max(level, 1)}.\n"
+            if finding:
+                message += (
+                    f"The Driver replies to this Finding:\n{finding.text}\n"
+                    f"The Driver says:\n{question}\n"
+                )
+            else:
+                message += f"The Driver asks:\n{question}\n"
             tag = self.msg["tag_consult"]
         system_prompt = SYSTEM_PROMPTS[self.lang]["consult"]
         prompt = ""
@@ -1309,6 +1342,19 @@ class Navigator:
         known = self._known_topics()
         if known and known != (current.known if current else ""):
             prompt += known + "\n\n"
+        # Findings raised since the session's last turn, so it knows what
+        # the review asked; the one being answered is named in the message.
+        seen_findings = current.findings if current else []
+        unresolved = [e for e in self.open_checks.items if not e.resolved]
+        raised = [
+            e for e in unresolved if e.uid not in seen_findings and e is not finding
+        ]
+        if raised:
+            prompt += (
+                "Findings the review raised since your last turn:\n"
+                + "\n".join(e.text for e in raised)
+                + "\n\n"
+            )
         prompt += message
         code, out, err = self._call_claude(
             prompt, system_prompt, timeout=180, tools=CONSULT_TOOLS, session=session
@@ -1318,24 +1364,30 @@ class Navigator:
             # the Consult starts over: new session, full context, level 1.
             self.consults.drop(self.ticket)
             self._notice(self.msg["consult_gone"])
-            return self._consult(ticket, question)
+            return self._consult(ticket, question, finding)
         if code != 0:
             detail = failure_detail(code, out, err)
             self._notice(f"[error] claude: {detail}")
             return
-        answer, topic = split_topic(out)
+        answer, hidden = split_hidden(out)
+        topic = hidden.get("topic")
         current = current or Consult(session=session_id)
         if topic and topic not in current.topics:
             # One long Consult on a topic is one data point, not several.
             current.topics.append(topic)
             self._record_finding(TOPIC + topic, topic)
         current.level, current.diff, current.ticket = level, diff, ticket
+        current.findings = [e.uid for e in unresolved]
         # Read after this answer's topic is counted, so the topic the
         # session just named itself is no news to it on the next turn.
         current.known = self._known_topics()
         self.consults.put(self.ticket, current)
-        self._mark_spoken(CONSULT)
+        self._mark_spoken(finding.uid if finding else CONSULT)
         self._print(answer, tag=tag)
+        if finding and hidden.get("resolved") == "yes":
+            self.open_checks.resolve(finding.uid)
+            resolved = "check_resolved" if finding.flagged else "finding_resolved"
+            self._notice(self.msg[resolved])
 
     # -- Ticket ------------------------------------------------------
 

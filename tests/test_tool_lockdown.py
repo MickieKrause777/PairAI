@@ -9,9 +9,10 @@ def _tools_arg(cmd):
     return cmd[cmd.index("--tools") + 1]
 
 
-def test_review_and_reply_calls_get_no_tools(git_repo):
-    """The Navigator never writes code - during reviews and replies that is
-    enforced by giving the Claude CLI no tools at all, not just by prompt."""
+def test_reviews_get_no_tools_and_replies_only_read_only_ones(git_repo):
+    """The Navigator never writes code - that is enforced by the Claude CLI's
+    tool set, not just by prompt: reviews get no tools at all, and a reply,
+    being a Consult turn, may only read and search the repo."""
     (git_repo / "foo.py").write_text(
         "def foo():\n    return 1 if True else 2\n", encoding="utf-8"
     )
@@ -27,4 +28,4 @@ def test_review_and_reply_calls_get_no_tools(git_repo):
     nav.handle_input("it picks the default branch")  # Reply
 
     assert len(llm.calls) == 2
-    assert [_tools_arg(cmd) for cmd in llm.calls] == ["", ""]
+    assert [_tools_arg(cmd) for cmd in llm.calls] == ["", "Read,Grep,Glob"]

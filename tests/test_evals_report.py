@@ -1,14 +1,25 @@
 """The golden report: pass rates per case and criterion, and what changed
 against the previous run."""
 
+import io
+import sys
+
+import evals.__main__ as cli
 from evals.report import format_report
 
 
 def a_run(passed, rule_ok=True, rubric_ok=True, reason=""):
     return {
         "passed": passed,
-        "rules": {"no_code_block": {"ok": rule_ok, "detail": "" if rule_ok else "has a code block"}},
-        "rubric": [{"criterion": "Says it returns 0.", "ok": rubric_ok, "reason": reason}],
+        "rules": {
+            "no_code_block": {
+                "ok": rule_ok,
+                "detail": "" if rule_ok else "has a code block",
+            }
+        },
+        "rubric": [
+            {"criterion": "Says it returns 0.", "ok": rubric_ok, "reason": reason}
+        ],
         "judge_raw": None,
     }
 
@@ -84,3 +95,28 @@ def test_the_report_says_why_runs_failed():
     assert "run 3" in line_with(report, "cannot start in mode 'fast'")
     assert "run 4" in line_with(report, "Looks fine overall.")
     assert "0/4" in line_with(report, "G02-de")
+
+
+def test_the_report_prints_into_a_file_whose_encoding_lacks_its_characters(
+    tmp_path, monkeypatch
+):
+    """`python -m evals > report.txt` on Windows writes cp1252, and judge
+    reasons quote arrows and umlauts the Driver typed."""
+    monkeypatch.setattr(cli, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(cli, "_check_cli", lambda model: None)
+    monkeypatch.setattr(
+        cli,
+        "run_case",
+        lambda case, lang, **kw: a_case(
+            f"{case['id']}-{lang}",
+            [a_run(False, rubric_ok=False, reason="kaputtes Profil → 78")] * 3,
+        ),
+    )
+    raw = io.BytesIO()
+    out = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", out)
+
+    cli.main(["--case", "G02", "--lang", "en", "--runs", "3"])
+
+    out.flush()
+    assert "kaputtes Profil → 78" in raw.getvalue().decode("utf-8")

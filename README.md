@@ -165,7 +165,11 @@ reads the new one.
 
 **Replying in plain text.** Text without a prefix goes to whatever the
 Navigator spoke in last: the newest open Finding, or the active Consult.
-Answer a Finding and it's closed, and your next plain text goes to the
+A reply to a Finding is a turn of the Ticket's Consult (it starts one if
+there is none yet), so the Navigator judges it with your code, the Ticket
+and the repo in view, and every answer is shown. A Finding stays open
+until a reply shows you got the point - the Navigator then says in one
+sentence why it is right - and your next plain text goes to the
 conversation before it again. With nothing open, plain text just triggers
 an Ask, like `Enter`. `Enter` and `a` + `Enter` always review, whatever
 conversation is active.

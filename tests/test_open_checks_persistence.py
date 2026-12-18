@@ -10,7 +10,7 @@ def test_lifo_reply_and_persistence_across_restart(git_repo):
         [
             "[important] foo.py:2 — why the conditional?",  # review 1 -> check A
             "[important] foo.py:2 — why not just return 1?",  # review 2 -> check B
-            "RESOLVED",  # reply -> resolves B, the most recent
+            "Right, True never changes.\nresolved: yes",  # reply -> resolves B, the most recent
         ]
     )
     nav = pairai.Navigator(git_repo, "sonnet", 15, True, "en", 8, llm_runner=llm)
@@ -33,3 +33,29 @@ def test_lifo_reply_and_persistence_across_restart(git_repo):
     nav2 = pairai.Navigator(git_repo, "sonnet", 15, True, "en", 8, llm_runner=llm)
     assert nav2.open_checks.open_count() == 1
     assert nav2.open_checks.active().uid == check_a.uid
+
+
+def test_open_checks_written_by_the_previous_version_still_load(git_repo):
+    review = git_repo / ".review"
+    review.mkdir()
+    (review / "open_checks.json").write_text(
+        """[
+  {
+    "uid": "a1b2c3d4e5f6",
+    "key": "importantfoopywhytheconditional",
+    "text": "[important] foo.py:2 - why the conditional?",
+    "flagged": true,
+    "resolved": false,
+    "followups": 1
+  }
+]""",
+        encoding="utf-8",
+    )
+    llm = make_llm_runner(["Right, True never changes.\nresolved: yes"])
+    nav = pairai.Navigator(git_repo, "sonnet", 15, True, "en", 8, llm_runner=llm)
+    assert nav.open_checks.open_count() == 1
+
+    nav.handle_input("True never changes, so the else branch is dead code")
+
+    assert "why the conditional?" in llm.inputs[0]
+    assert nav.open_checks.open_count() == 0

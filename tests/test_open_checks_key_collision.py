@@ -19,7 +19,7 @@ def test_same_finding_text_across_restart_does_not_cross_resolve(git_repo):
     llm2 = make_llm_runner(
         [
             "[important] foo.py:2 — why the conditional?",  # same text -> same content key
-            "RESOLVED",
+            "Right, True never changes.\nresolved: yes",
         ]
     )
     nav2 = pairai.Navigator(git_repo, "sonnet", 15, True, "en", 8, llm_runner=llm2)

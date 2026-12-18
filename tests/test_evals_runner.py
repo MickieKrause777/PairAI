@@ -55,9 +55,7 @@ def fake_cli(answers):
     return runner
 
 
-def test_a_case_whose_answer_meets_every_rule_and_criterion_passes(
-    tmp_path, fixtures
-):
+def test_a_case_whose_answer_meets_every_rule_and_criterion_passes(tmp_path, fixtures):
     case = write_case(
         tmp_path,
         """\
@@ -138,7 +136,7 @@ def test_given_findings_are_raised_without_a_model_call(tmp_path, fixtures):
           - Accepts the reply.
         """,
     )
-    llm = fake_cli(["RESOLVED"])
+    llm = fake_cli(["Right, it never returns t.\nresolved: yes"])
     judge = fake_cli(["1: pass - ok"])
 
     result = run_case(
@@ -225,7 +223,8 @@ def _rule_result(tmp_path, fixtures, rule, answer, input="? what is sum([])?"):
     [
         ("{hidden: 'topic: sum-start'}", "It is 0.\ntopic: sum-start", True),
         ("{hidden: 'topic: sum-start'}", "It is 0.\ntopic: other", False),
-        ("{hidden: 'resolved: yes'}", "It is 0.\nresolved: yes", False),
+        ("{hidden: 'resolved: yes'}", "It is 0.\nresolved: yes", True),
+        ("{hidden: 'resolved: yes'}", "It is 0.\nresolved: no", False),
     ],
 )
 def test_hidden_checks_the_raw_answer_ended_with_a_line_that_was_not_shown(
@@ -355,9 +354,7 @@ def test_the_judge_sees_the_fixture_files_and_commits(tmp_path, fixtures):
     assert "Start" in judge.prompts[0]  # the commit subject
 
 
-def test_a_mode_the_navigator_lacks_fails_the_run_with_the_reason(
-    tmp_path, fixtures
-):
+def test_a_mode_the_navigator_lacks_fails_the_run_with_the_reason(tmp_path, fixtures):
     case = write_case(tmp_path, FACT_CASE + "mode: turbo\n")
 
     result = run_case(
