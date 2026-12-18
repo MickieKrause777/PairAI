@@ -696,19 +696,26 @@ def _issue_text(issue):
     return "\n".join(lines)
 
 
-# The hidden lines a Consult answer closes with. Tolerant on purpose: a line
-# that isn't recognised is shown to the Driver and its value is lost. A topic
-# may come as a few separate words instead of the slug the prompt asks for.
+# The hidden lines a Consult answer closes with. Any short closing line with
+# one of these labels is hidden; only its value has to have the right shape, so
+# an odd topic never costs the verdict above it. A longer line is a sentence
+# meant for the Driver.
+HIDDEN_LABEL = re.compile(r"[\W_]*(topic|resolved)[\W_]*:(.*)", re.IGNORECASE)
+HIDDEN_LINE_MAX = 60
+# A topic may come as a few separate words instead of the slug asked for.
 _SLUG = r"[a-z0-9]+(?:-+[a-z0-9]+)*"
-HIDDEN_LINES = {
-    "topic": re.compile(
-        rf"[\W_]*topic[\W_]*:[\W_]*({_SLUG}(?:[ _]+{_SLUG}){{0,3}})[\W_]*",
-        re.IGNORECASE,
-    ),
-    "resolved": re.compile(
-        r"[\W_]*resolved[\W_]*:[\W_]*(yes|no)(?:[\W_]*|\W*\(.*\)\W*)", re.IGNORECASE
-    ),
-}
+TOPIC_VALUE = re.compile(rf"[\W_]*({_SLUG}(?:[ _]+{_SLUG}){{0,3}})[\s*_`.]*")
+RESOLVED_VALUE = re.compile(r"[\W_]*(?:yes|ja|true)(?![a-z0-9]).*")
+
+
+def hidden_value(name, text):
+    """What a hidden line says: the topic's slug, or "yes" or "no" for
+    `resolved`. None when a topic can't be read as a slug."""
+    text = text.lower()
+    if name == "resolved":
+        return "yes" if RESOLVED_VALUE.fullmatch(text) else "no"
+    topic = TOPIC_VALUE.fullmatch(text)
+    return re.sub(r"[ _]+", "-", topic.group(1)) if topic else None
 
 
 def split_hidden(answer):
@@ -719,15 +726,13 @@ def split_hidden(answer):
     hidden = {}
     end = len(lines)  # where the visible part ends
     for i in range(len(lines) - 1, -1, -1):
-        for name, pattern in HIDDEN_LINES.items():
-            match = pattern.fullmatch(lines[i])
-            if match and name not in hidden:
-                hidden[name] = re.sub(r"[ _]+", "-", match.group(1).lower())
-                end = i
-                break
-        else:
-            if re.search(r"[^\W_]", lines[i]):
-                break  # text: the visible part
+        label = HIDDEN_LABEL.fullmatch(lines[i])
+        name = label.group(1).lower() if label else None
+        if name and name not in hidden and len(lines[i]) <= HIDDEN_LINE_MAX:
+            hidden[name] = hidden_value(name, label.group(2))
+            end = i
+        elif re.search(r"[^\W_]", lines[i]):
+            break  # text: the visible part
     # A rule or an opening fence that only set the hidden lines apart goes
     # with them; a fence closing a visible code block stays.
     fenced = any(line.strip().startswith("```") for line in lines[end:])

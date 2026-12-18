@@ -254,3 +254,58 @@ def test_visible_text_before_the_hidden_lines_is_kept(git_repo, capsys, visible)
     for line in visible.splitlines():
         assert line in shown
     assert "base-case" not in shown
+
+
+@pytest.mark.parametrize(
+    "closing",
+    [
+        "resolved: yes\ntopic: i/o",
+        "resolved: yes\ntopic: c++",
+        "resolved: yes\ntopic: übergabe",
+        "resolved: yes\ntopic: passing dependencies into the subcommands",
+        "resolved: yes\ntopic:",
+        "resolved: yes - got it",
+        "resolved: true",
+        "resolved: ja",
+        "resolved: yes. topic: dead-code",
+    ],
+)
+def test_an_odd_hidden_line_costs_only_its_own_value(git_repo, capsys, closing):
+    llm = make_llm_runner(
+        [
+            "[important] foo.py:2 - why the conditional?",
+            f"Right, True never changes.\n{closing}",
+        ]
+    )
+    nav = _navigator(git_repo, llm)
+    _raise_finding(git_repo, nav)
+    capsys.readouterr()
+
+    nav.handle_input("True never changes, so the else branch is dead code")
+
+    shown = capsys.readouterr().out
+    assert "Right, True never changes." in shown
+    assert "resolved:" not in shown and "topic:" not in shown
+    assert nav.open_checks.active() is None
+    history = json.loads((git_repo / ".review" / "history.json").read_text())
+    assert not [key for key in history if key.startswith("topic:")]
+
+
+@pytest.mark.parametrize("verdict", ["partially", "not yet", "no - yes, but why?"])
+def test_a_verdict_that_is_not_a_yes_is_hidden_and_leaves_the_finding_open(
+    git_repo, capsys, verdict
+):
+    llm = make_llm_runner(
+        [
+            "[important] foo.py:2 - why the conditional?",
+            f"One part is missing.\nresolved: {verdict}\ntopic: dead-code",
+        ]
+    )
+    nav = _navigator(git_repo, llm)
+    finding = _raise_finding(git_repo, nav)
+    capsys.readouterr()
+
+    nav.handle_input("it picks the default branch")
+
+    assert "resolved:" not in capsys.readouterr().out
+    assert nav.open_checks.active().uid == finding.uid
