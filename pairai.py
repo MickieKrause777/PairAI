@@ -31,6 +31,8 @@ Token-saving measures (in this order):
   3. Hash dedupe          — the same code is never checked twice
   4. Hourly budget        — a hard cap on automatic LLM calls (manual
                              Ask requests bypass it — you asked, you pay)
+
+While a Consult is active, the passive Nudge waits.
 """
 
 import argparse
@@ -59,6 +61,7 @@ DEFAULT_IDLE_SECONDS = 8  # how long you can pause before the passive Nudge fire
 MIN_CHANGED_LINES = 3  # ignore smaller changes (Nudge only — Ask always runs)
 MAX_DIFF_LINES = 160  # cap on the context sent out
 DEFAULT_BUDGET = 15  # LLM calls per hour, Nudges only
+CONSULT_ACTIVE_MINUTES = 10  # Nudges wait this long after a Consult turn
 FILE_CONTEXT_CAP = 400  # touched-file full content sent only up to this many lines
 PROJECT_CONTEXT_BUDGET = 300  # CONTEXT.md + ADRs, combined line budget
 TICKET_CONTEXT_BUDGET = 300  # Ticket + its spec, combined line budget
@@ -453,6 +456,7 @@ MSG = {
         "watching_for": "watching for: {items}",
         "session_ended": "Session ended.",
         "budget_exhausted": "(hourly budget used up — local checks keep running)",
+        "review_held": "(review waits until the Consult is quiet - Enter reviews now)",
         "nothing_pending": "(nothing to review yet)",
         "already_reviewed": "(no new changes since the last review)",
         "nothing_to_raise": "(reviewed - nothing worth a question right now)",
@@ -508,6 +512,7 @@ MSG = {
         "watching_for": "achtet auf: {items}",
         "session_ended": "Session beendet.",
         "budget_exhausted": "(Stundenbudget aufgebraucht — lokale Checks laufen weiter)",
+        "review_held": "(Review wartet, bis der Consult ruht - Enter prueft jetzt)",
         "nothing_pending": "(noch nichts zu pruefen)",
         "already_reviewed": "(keine neuen Aenderungen seit der letzten Pruefung)",
         "nothing_to_raise": "(geprueft - gerade nichts, was eine Frage wert waere)",
@@ -966,6 +971,7 @@ class Navigator:
         idle_seconds,
         llm_runner=None,
         gh_runner=None,
+        clock=time.time,
     ):
         self.root = Path(root).resolve()
         self.model = model
@@ -976,6 +982,9 @@ class Navigator:
         self.idle_seconds = idle_seconds
         self.llm_runner = llm_runner or run
         self.gh_runner = gh_runner or run
+        self.clock = clock
+        self._consult_turn_at = None  # the Driver's last Consult turn
+        self._hold_noticed = False  # one notice per window of held Nudges
         self.seen = set()  # hashes of diffs already reviewed
         self.raised = set()  # finding keys already shown this session
         self.diff_sizes = deque(maxlen=20)  # rolling diff-size baseline
@@ -1235,11 +1244,35 @@ class Navigator:
 
     def schedule(self, path):
         self.pending.add(path)
+        self._start_timer(self.idle_seconds)
+
+    def _start_timer(self, seconds):
+        """(Re)start the countdown to the next passive review."""
         if self.timer:
             self.timer.cancel()
-        self.timer = Timer(self.idle_seconds, self.review)
+        self.timer = Timer(seconds, self.review)
         self.timer.daemon = True
         self.timer.start()
+
+    def _consult_seconds_left(self):
+        """How much longer the Consult counts as active; 0 once it doesn't."""
+        if self._consult_turn_at is None:
+            return 0
+        quiet = self.clock() - self._consult_turn_at
+        return max(0, CONSULT_ACTIVE_MINUTES * 60 - quiet)
+
+    def _mark_consult_turn(self):
+        if not self._consult_seconds_left():
+            self._hold_noticed = False  # a new window
+        self._consult_turn_at = self.clock()
+
+    def _hold_nudge(self, seconds_left):
+        """Leave the touched files pending and come back when the window
+        closes, even if the Driver touches nothing until then."""
+        if not self._hold_noticed:
+            self._hold_noticed = True
+            self._notice(self.msg["review_held"])
+        self._start_timer(max(seconds_left, self.idle_seconds))
 
     def ask(self, mark_ai=False):
         """Manual Ask — bypasses the idle wait and the hourly budget."""
@@ -1250,6 +1283,12 @@ class Navigator:
         self.review(manual=True, flagged=mark_ai)
 
     def review(self, manual=False, flagged=False):
+        """Review the current changes: a passive Nudge, which waits while a
+        Consult is active, or with `manual` an Ask."""
+        seconds_left = self._consult_seconds_left()
+        if not manual and self.pending and seconds_left:
+            self._hold_nudge(seconds_left)
+            return
         files, self.pending = list(self.pending), set()
         if not files and not manual:
             return
@@ -1364,6 +1403,9 @@ class Navigator:
         if question:
             self._consult(ticket, question)
         else:
+            self._consult_turn_at = None  # held changes need not wait longer
+            if self.pending:
+                self._start_timer(self.idle_seconds)
             self._notice(self.msg["consult_reset"])
 
     def _consult(self, ticket, question, finding=None):
@@ -1380,6 +1422,7 @@ class Navigator:
         call starts a Claude CLI session with the full context; follow-ups
         resume it and only add the diff and Ticket parts once they changed,
         and Findings raised since the last turn."""
+        self._mark_consult_turn()
         current = self.consults.get(self.ticket)
         level = current.level if current else 0
         if question is None:
