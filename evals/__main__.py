@@ -25,6 +25,10 @@ def main(argv=None):
     ap.add_argument("--runs", type=int, default=3, help="runs per case (default 3)")
     ap.add_argument("--judge-model", default="opus", help="model of the judge")
     args = ap.parse_args(argv)
+    # Judge reasons quote what the Driver typed (umlauts, arrows): a report
+    # redirected to a file would otherwise be written in the locale's
+    # encoding (cp1252 on Windows) and fail after every case has run.
+    sys.stdout.reconfigure(encoding="utf-8")
 
     cases = [load_case(p) for p in sorted(GOLDEN.glob("*.yaml"))]
     if args.case:
