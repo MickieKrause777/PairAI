@@ -244,3 +244,70 @@ def test_the_notice_is_localized(git_repo, start, capsys):
 
     shown = capsys.readouterr().out
     assert "(Review wartet, bis der Consult ruht - Enter prueft jetzt)" in shown
+
+
+def test_a_nudge_already_running_is_held_back_by_a_consult_turn(
+    git_repo, clock, capsys
+):
+    """Its Findings would spoil the Tip and take the next plain reply."""
+    calls = []
+
+    def llm(cmd, cwd=None, timeout=60, input=None):
+        calls.append(input)
+        if len(calls) == 1:  # the Nudge: the Driver asks while it runs
+            nav.handle_input("? list or set?")
+            return 0, FINDING, ""
+        return 0, "Use a set." if len(calls) == 2 else FINDING, ""
+
+    nav = pairai.Navigator(
+        git_repo, "sonnet", 15, True, "en", IDLE, llm_runner=llm, clock=clock
+    )
+    _type_code(git_repo, nav)
+
+    nav.review()
+
+    shown = capsys.readouterr().out
+    assert "foo.py:2" not in shown
+    assert NOTICE in shown
+    assert nav.open_checks.items == []
+    assert nav.pending == {git_repo / "foo.py"}
+
+    clock.now += WINDOW
+    nav.review()
+    nav.timer.cancel()
+
+    assert "#1 foo.py:2" in capsys.readouterr().out
+
+
+def test_the_window_opens_before_the_ticket_is_fetched(git_repo, clock):
+    """'gh' can take long enough for the idle timer to fire meanwhile."""
+    tracker = git_repo / "docs" / "agents" / "issue-tracker.md"
+    tracker.parent.mkdir(parents=True)
+    tracker.write_text("# Issue tracker: GitHub\n", encoding="utf-8")
+    llm = make_llm_runner(["Use a set."])
+    fetching = []
+
+    def gh(cmd, cwd=None, timeout=60, input=None):
+        if fetching:
+            nav.review()  # the idle timer, mid-fetch
+        return 0, '{"title": "T", "body": "", "comments": []}', ""
+
+    nav = pairai.Navigator(
+        git_repo,
+        "sonnet",
+        15,
+        True,
+        "en",
+        IDLE,
+        llm_runner=llm,
+        gh_runner=gh,
+        clock=clock,
+    )
+    nav.handle_input("t 42")
+    _type_code(git_repo, nav)
+    fetching.append(True)
+
+    nav.handle_input("? list or set?")
+    nav.timer.cancel()
+
+    assert len(llm.calls) == 1

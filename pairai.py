@@ -47,7 +47,7 @@ import uuid
 from collections import deque
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
-from threading import Timer
+from threading import RLock, Timer
 
 try:
     from watchdog.events import FileSystemEventHandler
@@ -1014,6 +1014,8 @@ class Navigator:
         self._turn = 0
         self.timer = None
         self.pending = set()
+        # The watcher, the timer and the prompt each run in their own thread.
+        self._lock = RLock()  # guards timer and pending
 
     # -- Context -----------------------------------------------------
 
@@ -1243,16 +1245,18 @@ class Navigator:
     # -- Flow --------------------------------------------------------
 
     def schedule(self, path):
-        self.pending.add(path)
-        self._start_timer(self.idle_seconds)
+        with self._lock:
+            self.pending.add(path)
+            self._start_timer(self.idle_seconds)
 
     def _start_timer(self, seconds):
         """(Re)start the countdown to the next passive review."""
-        if self.timer:
-            self.timer.cancel()
-        self.timer = Timer(seconds, self.review)
-        self.timer.daemon = True
-        self.timer.start()
+        with self._lock:
+            if self.timer:
+                self.timer.cancel()
+            self.timer = Timer(seconds, self.review)
+            self.timer.daemon = True
+            self.timer.start()
 
     def _consult_seconds_left(self):
         """How much longer the Consult counts as active; 0 once it doesn't."""
@@ -1266,6 +1270,13 @@ class Navigator:
             self._hold_noticed = False  # a new window
         self._consult_turn_at = self.clock()
 
+    def _close_consult_window(self):
+        """Held changes now wait for one idle pause only."""
+        self._consult_turn_at = None
+        with self._lock:
+            if self.pending:
+                self._start_timer(self.idle_seconds)
+
     def _hold_nudge(self, seconds_left):
         """Leave the touched files pending and come back when the window
         closes, even if the Driver touches nothing until then."""
@@ -1276,10 +1287,11 @@ class Navigator:
 
     def ask(self, mark_ai=False):
         """Manual Ask — bypasses the idle wait and the hourly budget."""
-        if self.timer:
-            self.timer.cancel()
-            self.timer = None
-        self.pending = set()
+        with self._lock:
+            if self.timer:
+                self.timer.cancel()
+                self.timer = None
+            self.pending = set()
         self.review(manual=True, flagged=mark_ai)
 
     def review(self, manual=False, flagged=False):
@@ -1289,7 +1301,8 @@ class Navigator:
         if not manual and self.pending and seconds_left:
             self._hold_nudge(seconds_left)
             return
-        files, self.pending = list(self.pending), set()
+        with self._lock:
+            files, self.pending = list(self.pending), set()
         if not files and not manual:
             return
 
@@ -1340,6 +1353,17 @@ class Navigator:
             self._notice(answer)  # a failed call is not a Finding
             return
 
+        seconds_left = self._consult_seconds_left()
+        if not manual and seconds_left:
+            # The Driver turned to the Consult while this Nudge was running:
+            # drop its Findings and review the same changes again later.
+            self.seen.discard(h)
+            self.diff_sizes.pop()
+            with self._lock:
+                self.pending.update(files)
+                self._hold_nudge(seconds_left)
+            return
+
         # never repeat an already-raised finding
         fresh = []  # the new Findings, as shown
         for line in answer.splitlines():
@@ -1361,7 +1385,7 @@ class Navigator:
         view."""
         entry = self.open_checks.active()
         if entry:
-            self._consult(self._ticket_context(), text, finding=entry)
+            self._consult_turn(text, finding=entry)
 
     def finding_command(self, number, text):
         """'#n text' answers Finding n, '#n -' sets it aside and '#n' alone
@@ -1385,28 +1409,35 @@ class Navigator:
             self._spoke.pop(entry.uid, None)
             self._notice(self.msg["finding_set_aside"].format(n=number))
         else:
-            self._consult(self._ticket_context(), text, finding=entry)
+            self._consult_turn(text, finding=entry)
 
     def consult(self, question):
         """A free question in the active Ticket's Consult."""
-        self._consult(self._ticket_context(), question)
+        self._consult_turn(question)
 
     def stuck(self):
         """'?' alone - the Driver is stuck and wants the next Tip."""
-        self._consult(self._ticket_context(), None)
+        self._consult_turn(None)
 
     def fresh_consult(self, question):
         """'?!' - discard the active Ticket's Consult, stored one included;
         a question starts the new one right away."""
+        if question:
+            self._mark_consult_turn()
+        else:
+            self._close_consult_window()
         ticket = self._ticket_context()
         self.consults.drop(self.ticket)
         if question:
             self._consult(ticket, question)
         else:
-            self._consult_turn_at = None  # held changes need not wait longer
-            if self.pending:
-                self._start_timer(self.idle_seconds)
             self._notice(self.msg["consult_reset"])
+
+    def _consult_turn(self, question, finding=None):
+        """A turn the Driver just typed (see _consult). It counts from now,
+        not from when a slow Ticket fetch is done."""
+        self._mark_consult_turn()
+        self._consult(self._ticket_context(), question, finding)
 
     def _consult(self, ticket, question, finding=None):
         """One turn of the active Ticket's Consult - the Driver asked the
@@ -1422,7 +1453,6 @@ class Navigator:
         call starts a Claude CLI session with the full context; follow-ups
         resume it and only add the diff and Ticket parts once they changed,
         and Findings raised since the last turn."""
-        self._mark_consult_turn()
         current = self.consults.get(self.ticket)
         level = current.level if current else 0
         if question is None:
