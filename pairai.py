@@ -21,7 +21,9 @@ While it's running:
     t <path>     set the active Ticket - a .scratch/ file, or 't 42' for a
                  GitHub issue - instead of the one the branch names
                  (t alone shows it, t - goes back to the branch)
-    other text   reply to whatever the Navigator said last
+    #            list the open Findings
+    #n text      answer Finding n ('#n -' sets it aside)
+    other text   answer the newest Finding if it spoke last, else the Consult
 
 Token-saving measures (in this order):
   1. Local linters first  — catch the mechanical stuff for free
@@ -243,7 +245,10 @@ Decide what kind of message this is:
    say which part is missing and give one Tip at the current level the
    message names. If the Driver asks for help instead of answering
    ("explain it in more detail", "give me more tips"), treat it as being
-   stuck and give one Tip at the current level.
+   stuck and give one Tip at the current level. If the Driver asks about
+   an idea of their own ("can't I just use X?"), open with a plain
+   verdict - good fit or not, not just whether it would run - and state
+   one concrete trade-off as a fact rather than as a question.
 
 At most 4-5 sentences, fewer when fewer will do. No preamble, no
 closing remarks, no praise.
@@ -409,7 +414,10 @@ Entscheide, welche Art von Nachricht das ist:
    aktuellen Stufe, die die Nachricht nennt. Bittet der Driver um Hilfe
    statt zu antworten ("erklaer es genauer", "gib mir mehr Tipps"),
    behandle es, als ob er feststeckt, und gib einen Tipp auf der
-   aktuellen Stufe.
+   aktuellen Stufe. Fragt der Driver nach einer eigenen Idee ("kann ich
+   nicht einfach X nehmen?"), beginne mit einem klaren Urteil - passt
+   gut oder nicht, nicht nur ob es laufen wuerde - und nenne einen
+   konkreten Trade-off als Aussage statt als Frage.
 
 Hoechstens 4-5 Saetze, weniger wenn weniger reicht. Keine Einleitung,
 kein Abschluss, kein Lob.
@@ -437,8 +445,9 @@ MSG = {
         "your_keyboard": "you have the keyboard.",
         "controls": "Enter = ask now · 'a' + Enter = flag last change as "
         "AI-assisted and ask\n  '? question' = consult · '?' = I'm stuck · "
-        "'?!' = fresh consult · 't' = ticket · other text = reply · Ctrl-C "
-        "to quit",
+        "'?!' = fresh consult · 't' = ticket\n  '#' = open Findings · "
+        "'#n text' = answer Finding n · '#n -' = set it aside · other text = "
+        "reply · Ctrl-C to quit",
         "info": "speaks up after {idle}s of pause · max {budget} calls/hour"
         " · model: {model}",
         "watching_for": "watching for: {items}",
@@ -459,6 +468,9 @@ MSG = {
         "unanswered_checks": "{n} unanswered Understanding Check(s) from last session",
         "check_resolved": "(understanding check resolved)",
         "finding_resolved": "(Finding resolved)",
+        "finding_set_aside": "(Finding #{n} set aside)",
+        "no_such_finding": "(no open Finding #{n} - '#' lists them)",
+        "no_open_findings": "(no open Findings)",
         "consult_reset": "(next question starts a new Consult)",
         "consult_continues": "(Consult continues{at} - '?!' starts a fresh one)",
         "consult_at": " at {tip}",
@@ -487,8 +499,10 @@ MSG = {
         "your_keyboard": "du hast die Tastatur.",
         "controls": "Enter = jetzt fragen · 'a' + Enter = letzte Aenderung als "
         "KI-unterstuetzt markieren und fragen\n  '? Frage' = Consult · "
-        "'?' = ich stecke fest · '?!' = neuer Consult · 't' = Ticket · "
-        "anderer Text = antworten · Strg-C zum Beenden",
+        "'?' = ich stecke fest · '?!' = neuer Consult · 't' = Ticket\n"
+        "  '#' = offene Findings · '#n Text' = Finding n beantworten · "
+        "'#n -' = beiseitelegen · anderer Text = antworten · Strg-C zum "
+        "Beenden",
         "info": "meldet sich nach {idle}s Pause · max. {budget} Calls/Stunde"
         " · Modell: {model}",
         "watching_for": "achtet auf: {items}",
@@ -509,6 +523,9 @@ MSG = {
         "unanswered_checks": "{n} unbeantwortete Verstaendnisfrage(n) aus der letzten Session",
         "check_resolved": "(Verstaendnisfrage geklaert)",
         "finding_resolved": "(Finding geklaert)",
+        "finding_set_aside": "(Finding #{n} beiseitegelegt)",
+        "no_such_finding": "(kein offenes Finding #{n} - '#' listet sie auf)",
+        "no_open_findings": "(keine offenen Findings)",
         "consult_reset": "(die naechste Frage startet einen neuen Consult)",
         "consult_continues": "(Consult geht weiter{at} - '?!' startet einen neuen)",
         "consult_at": " bei {tip}",
@@ -750,26 +767,51 @@ class TicketError(Exception):
     """The Ticket could not be loaded; the message is ready for the Driver."""
 
 
+# A Finding's severity tag, and a number the model may have put after it.
+FINDING_HEAD = re.compile(r"(\s*(?:[-*]\s+)?\**\[\w+\]\**)?\s*(?:#\d+\s+)?")
+
+
 @dataclass
 class OpenCheck:
     """A single Finding awaiting a Driver reply."""
 
     uid: str
     key: str
-    text: str
+    text: str  # as the review wrote it
     flagged: bool
     resolved: bool = False
+    aside: bool = False  # set aside with '#n -': closed, but not resolved
+    number: int = 0  # how the Driver refers to it; counted per session
+
+    @property
+    def open(self):
+        return not (self.resolved or self.aside)
+
+    @property
+    def sent_as(self):
+        """What a Consult remembers having seen: a carried-over check that
+        comes back under another number is news to it."""
+        return f"{self.uid}#{self.number}"
+
+    @property
+    def label(self):
+        """The Finding as shown: its number follows the severity tag, so
+        the colouring by severity still finds the tag first."""
+        head = FINDING_HEAD.match(self.text)
+        severity = f"{head[1].strip()} " if head[1] else ""
+        return f"{severity}#{self.number} {self.text[head.end() :]}"
 
 
 class OpenChecks:
-    """Findings awaiting a Driver reply, threaded LIFO — the Driver's next
-    reply always answers the most recently asked one. Only Flagged
-    (Understanding Check) entries persist across restarts; ordinary Finding
-    replies are session-only."""
+    """Findings awaiting a Driver reply, numbered in the order they are
+    raised; plain text answers the newest one. Only Flagged (Understanding
+    Check) entries persist across restarts, and get fresh numbers; ordinary
+    Findings are session-only."""
 
     def __init__(self, root):
         self.root = root
         self.path = root / ".review" / "open_checks.json"
+        self.last_number = 0
         self.items = self._load()
 
     def _load(self):
@@ -782,7 +824,14 @@ class OpenChecks:
         # Fields an older version wrote and this one no longer has (such
         # as `followups`) are dropped.
         known = {f.name for f in fields(OpenCheck)}
-        return [OpenCheck(**{k: v for k, v in e.items() if k in known}) for e in raw]
+        items = [OpenCheck(**{k: v for k, v in e.items() if k in known}) for e in raw]
+        for entry in items:
+            entry.number = self._next_number() if entry.open else 0
+        return items
+
+    def _next_number(self):
+        self.last_number += 1
+        return self.last_number
 
     def _save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -791,29 +840,44 @@ class OpenChecks:
 
     def add(self, key, text, flagged):
         entry = OpenCheck(
-            uid=uuid.uuid4().hex[:12], key=key, text=text, flagged=flagged
+            uid=uuid.uuid4().hex[:12],
+            key=key,
+            text=text,
+            flagged=flagged,
+            number=self._next_number(),
         )
         self.items.append(entry)
         if flagged:
             self._save()
         return entry
 
+    def open_items(self):
+        return [e for e in self.items if e.open]
+
     def active(self):
         """The most recently asked, still-open entry — or None."""
-        for entry in reversed(self.items):
-            if not entry.resolved:
-                return entry
-        return None
+        items = self.open_items()
+        return items[-1] if items else None
+
+    def get(self, number):
+        """The open Finding with this number, or None."""
+        return next((e for e in self.open_items() if e.number == number), None)
 
     def resolve(self, uid):
+        self._close(uid, "resolved")
+
+    def set_aside(self, uid):
+        self._close(uid, "aside")
+
+    def _close(self, uid, how):
         for entry in self.items:
             if entry.uid == uid:
-                entry.resolved = True
+                setattr(entry, how, True)
         self._save()
 
     def open_count(self):
         """How many Flagged Understanding Checks are still unanswered."""
-        return sum(1 for e in self.items if e.flagged and not e.resolved)
+        return sum(1 for e in self.open_items() if e.flagged)
 
 
 @dataclass
@@ -827,7 +891,7 @@ class Consult:
     session: str
     level: int = 0
     topics: list = field(default_factory=list)  # slugs counted in this Consult
-    findings: list = field(default_factory=list)  # uids of open Findings it saw
+    findings: list = field(default_factory=list)  # open ones it saw (sent_as)
     diff: str = ""  # the diff the session saw last
     ticket: list = field(default_factory=list)  # the Ticket parts it saw last
     known: str = ""  # the known-topics line it saw last
@@ -850,7 +914,7 @@ class Consults:
                     session=str(e["session"]),
                     level=int(e["level"]),
                     topics=[str(t) for t in e.get("topics", [])],
-                    findings=[str(uid) for uid in e.get("findings", [])],
+                    findings=[str(f) for f in e.get("findings", [])],
                 )
                 for ticket, e in raw.items()
             }
@@ -1236,14 +1300,14 @@ class Navigator:
             return
 
         # never repeat an already-raised finding
-        fresh = []
+        fresh = []  # the new Findings, as shown
         for line in answer.splitlines():
             key = re.sub(r"[^a-z]", "", line.lower())[:60]
             if key and key not in self.raised:
                 self.raised.add(key)
-                fresh.append(line)
                 self._record_finding(key, line)
                 entry = self.open_checks.add(key, line, is_flagged)
+                fresh.append(entry.label)
                 self._mark_spoken(entry.uid)
         if fresh:
             if is_flagged:
@@ -1256,6 +1320,30 @@ class Navigator:
         view."""
         entry = self.open_checks.active()
         if entry:
+            self._consult(self._ticket_context(), text, finding=entry)
+
+    def finding_command(self, number, text):
+        """'#n text' answers Finding n, '#n -' sets it aside and '#n' alone
+        shows it; '#' alone (number None) lists the open ones. An unknown or
+        closed number costs no call."""
+        if number is None:
+            items = self.open_checks.open_items()
+            if items:
+                self._print("\n".join(e.label for e in items))
+            else:
+                self._notice(self.msg["no_open_findings"])
+            return
+        entry = self.open_checks.get(number)
+        if entry is None:
+            self._notice(self.msg["no_such_finding"].format(n=number))
+        elif not text:
+            self._print(entry.label)
+        elif text == "-":
+            self.open_checks.set_aside(entry.uid)
+            # Gone, so it is not what the Navigator spoke of last either.
+            self._spoke.pop(entry.uid, None)
+            self._notice(self.msg["finding_set_aside"].format(n=number))
+        else:
             self._consult(self._ticket_context(), text, finding=entry)
 
     def consult(self, question):
@@ -1305,12 +1393,14 @@ class Navigator:
             message = f"Current Tip level: {max(level, 1)}.\n"
             if finding:
                 message += (
-                    f"The Driver replies to this Finding:\n{finding.text}\n"
+                    f"The Driver replies to this Finding:\n{finding.label}\n"
                     f"The Driver says:\n{question}\n"
                 )
             else:
                 message += f"The Driver asks:\n{question}\n"
             tag = self.msg["tag_consult"]
+            if finding:
+                tag += f" · re #{finding.number}"
         system_prompt = SYSTEM_PROMPTS[self.lang]["consult"]
         prompt = ""
         diff = self._diff()
@@ -1345,14 +1435,14 @@ class Navigator:
         # Findings raised since the session's last turn, so it knows what
         # the review asked; the one being answered is named in the message.
         seen_findings = current.findings if current else []
-        unresolved = [e for e in self.open_checks.items if not e.resolved]
+        unresolved = self.open_checks.open_items()
         raised = [
-            e for e in unresolved if e.uid not in seen_findings and e is not finding
+            e for e in unresolved if e.sent_as not in seen_findings and e is not finding
         ]
         if raised:
             prompt += (
                 "Findings the review raised since your last turn:\n"
-                + "\n".join(e.text for e in raised)
+                + "\n".join(e.label for e in raised)
                 + "\n\n"
             )
         prompt += message
@@ -1377,7 +1467,7 @@ class Navigator:
             current.topics.append(topic)
             self._record_finding(TOPIC + topic, topic)
         current.level, current.diff, current.ticket = level, diff, ticket
-        current.findings = [e.uid for e in unresolved]
+        current.findings = [e.sent_as for e in unresolved]
         # Read after this answer's topic is counted, so the topic the
         # session just named itself is no news to it on the next turn.
         current.known = self._known_topics()
@@ -1624,25 +1714,32 @@ class Navigator:
         self._turn += 1
         self._spoke[conversation] = self._turn
 
-    def _consult_spoke_last(self):
-        """Is the active Consult, rather than an open Finding, the
-        conversation the Navigator spoke in last?"""
+    def _consult_is_target(self):
+        """Does plain text go to the active Consult? It does unless the
+        newest open Finding is what the Navigator spoke in last. A check
+        carried over from an earlier session hasn't spoken in this one."""
         if not self.consults.get(self.ticket):
             return False
         finding = self.open_checks.active()
         if finding is None:
             return True
-        return self._spoke.get(CONSULT, 0) > self._spoke.get(finding.uid, 0)
+        spoke = self._spoke.get(finding.uid)
+        return spoke is None or spoke < max(self._spoke.values())
 
     def handle_input(self, text):
         """Route one line typed at the prompt: 'a' always flags-and-asks
         (the documented shortcut, never swallowed as a reply even when a
         check is open); '? <text>' is a Consult, '?' alone asks for the
         next Tip and '?!' starts a fresh one; 't ...' manages the active
-        Ticket; other non-empty text goes to whichever conversation the
-        Navigator spoke in last (the active Consult or the newest open
-        Finding); anything else is a plain Ask."""
-        if text.lower() == "a":
+        Ticket; '#' and '#n ...' list and target Findings; other non-empty
+        text answers the newest open Finding if the Navigator spoke in it
+        last, else it goes to the active Consult; anything else is a plain
+        Ask."""
+        numbered = re.fullmatch(r"#(?:(\d+)\b[:,]?\s*(.*))?", text)
+        if numbered:
+            number = int(numbered[1]) if numbered[1] else None
+            self.finding_command(number, (numbered[2] or "").strip())
+        elif text.lower() == "a":
             self.ask(mark_ai=True)
         elif text == "t" or text.startswith("t "):
             self.ticket_command(text[1:].strip())
@@ -1652,7 +1749,7 @@ class Navigator:
             self.stuck()
         elif text.startswith("?"):
             self.consult(text[1:].strip())
-        elif text and self._consult_spoke_last():
+        elif text and self._consult_is_target():
             self.consult(text)
         elif text and self.open_checks.active() is not None:
             self.reply(text)
