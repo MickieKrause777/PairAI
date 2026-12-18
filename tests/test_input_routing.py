@@ -23,4 +23,3 @@ def test_typing_a_still_flags_even_with_an_open_check(git_repo):
     assert len(llm.calls) == 1
     still_active = nav.open_checks.active()
     assert still_active.uid == active_before.uid
-    assert still_active.followups == 0

@@ -81,16 +81,15 @@ def test_plain_text_after_a_consult_answer_continues_the_consult(git_repo, capsy
     )
     assert "mostly membership checks" in llm.inputs[2]
     assert nav.open_checks.active().uid == finding.uid
-    assert nav.open_checks.active().followups == 0
     assert "Then a set fits that access pattern." in capsys.readouterr().out
 
 
-def test_plain_text_after_a_newer_finding_replies_to_that_finding(git_repo):
+def test_plain_text_after_a_newer_finding_replies_to_it_in_the_consult(git_repo):
     llm = make_llm_runner(
         [
             "Use a set.",
             "[important] foo.py:2 - why the conditional?",
-            "RESOLVED",
+            "Right, True never changes.\nresolved: yes",
         ]
     )
     nav = _navigator(git_repo, llm)
@@ -100,10 +99,9 @@ def test_plain_text_after_a_newer_finding_replies_to_that_finding(git_repo):
     nav.handle_input("the True branch is the intended default")
 
     third = llm.calls[2]
-    assert (
-        _arg(third, "--append-system-prompt") == (pairai.SYSTEM_PROMPTS["en"]["reply"])
-    )
-    assert "--resume" not in third
+    assert _arg(third, "--resume") == _arg(llm.calls[0], "--session-id")
+    assert "The Driver replies to this Finding:" in llm.inputs[2]
+    assert "the True branch is the intended default" in llm.inputs[2]
     assert nav.open_checks.active() is None
 
 
@@ -113,7 +111,7 @@ def test_resolving_the_newest_finding_hands_plain_text_back_to_the_consult(git_r
             "[important] foo.py:2 - why the conditional?",
             "What does the caller pass in?",
             "[minor] foo.py:2 - why return 3 now?",
-            "RESOLVED",
+            "Right, 3 is the default now.\nresolved: yes",
             "Then a set fits that access pattern.",
         ]
     )
@@ -131,7 +129,6 @@ def test_resolving_the_newest_finding_hands_plain_text_back_to_the_consult(git_r
     assert _arg(llm.calls[4], "--resume") == _arg(llm.calls[1], "--session-id")
     assert "mostly membership checks" in llm.inputs[4]
     assert nav.open_checks.active().uid == older_finding.uid
-    assert nav.open_checks.active().followups == 0
 
 
 def test_question_with_bang_starts_a_new_consult_that_later_consults_resume(git_repo):

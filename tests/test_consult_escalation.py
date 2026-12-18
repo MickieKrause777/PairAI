@@ -91,7 +91,6 @@ def test_the_approach_asked_for_after_the_last_tip_goes_to_the_consult(git_repo)
     assert _arg(llm.calls[4], "--resume") == _arg(llm.calls[0], "--session-id")
     assert "I would sort once and then bisect" in llm.inputs[4]
     assert nav.open_checks.active().uid == finding.uid
-    assert nav.open_checks.active().followups == 0
 
 
 def test_a_fresh_consult_starts_again_at_level_one(git_repo, capsys):

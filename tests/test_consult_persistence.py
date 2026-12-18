@@ -174,3 +174,28 @@ def test_a_stored_consult_the_cli_forgot_starts_over_fresh_at_level_one(
     assert "consult · Tip 1/3" in out
     assert _arg(follow_up, "--resume") == _arg(fresh, "--session-id")
     assert "The Driver is stuck. Give a level 2 Tip." in inputs[2]
+
+
+def test_a_restart_does_not_send_the_consult_a_finding_it_already_saw(git_repo):
+    _local_tracker(git_repo)
+    (git_repo / "foo.py").write_text(
+        "def foo():\n    return 1 if True else 2\n", encoding="utf-8"
+    )
+    llm = make_llm_runner(
+        [
+            "[important] foo.py:2 - why the conditional?",
+            "Not quite: when does True ever change?\nresolved: no",
+            "It is a plain list.",
+        ]
+    )
+    nav = _navigator(git_repo, llm)
+    nav.handle_input(f"t {TICKET}")
+    nav.handle_input("a")
+    nav.handle_input("it picks the default branch")
+
+    restarted = _navigator(git_repo, llm)
+    restarted.handle_input("? what does the search return?")
+
+    assert "--resume" in llm.calls[2]
+    assert restarted.open_checks.open_count() == 1
+    assert "why the conditional?" not in llm.inputs[2]

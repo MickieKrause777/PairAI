@@ -49,7 +49,6 @@ def test_question_goes_to_consult_even_with_an_open_finding(git_repo):
         == (pairai.SYSTEM_PROMPTS["en"]["consult"])
     )
     assert nav.open_checks.active().uid == open_finding.uid
-    assert nav.open_checks.active().followups == 0
 
 
 def test_failed_consult_call_is_reported(git_repo, capsys):
