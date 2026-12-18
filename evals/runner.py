@@ -160,9 +160,8 @@ class Session:
         return ANSI.sub("", out.getvalue()).strip()
 
     def finding(self, n):
-        """Finding n, counted in the order this session raised them."""
-        items = self.nav.open_checks.items
-        return items[n - 1] if 0 < n <= len(items) else None
+        """Finding n, open or closed."""
+        return next((e for e in self.nav.open_checks.items if e.number == n), None)
 
     def level(self):
         """The active Consult's stored Tip level, 0 without a Consult."""
@@ -328,7 +327,7 @@ def _headers(shown):
 def _finding_state(finding, n, wanted):
     if finding is None:
         return _result(False, f"no Finding #{n}")
-    state = "resolved" if finding.resolved else "open"
+    state = "open" if finding.open else "set aside" if finding.aside else "resolved"
     return _result(state == wanted, f"#{n} is {state}")
 
 

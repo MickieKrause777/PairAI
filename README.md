@@ -46,7 +46,10 @@ While it's running:
 | `?` + `Enter` | "I'm stuck" - get a Tip; each further `?` gets a more concrete one (up to 3) |
 | `?! <question>` + `Enter` | start a fresh Consult (`?!` alone just ends the current one) |
 | `t <path>` / `t 42` + `Enter` | set the **Ticket** you're working on: a local file or a GitHub issue, overriding the one your branch names (`t` shows it, `t -` goes back to the branch) |
-| any other text + `Enter` | reply to whatever the Navigator said last - see below |
+| `#` + `Enter` | list the open Findings |
+| `#2 <text>` + `Enter` | answer Finding 2 (`#2` alone shows it) |
+| `#2 -` + `Enter` | set Finding 2 aside |
+| any other text + `Enter` | answer the newest open Finding if it spoke last, else the Consult - see below |
 | `Ctrl-C` | quit |
 
 It also speaks up on its own after a pause - see **Nudge** below.
@@ -163,14 +166,24 @@ themselves: reviews stay fast and never call `gh`. After a branch
 switch, reviews leave the old Ticket out until the next Consult or `t`
 reads the new one.
 
-**Replying in plain text.** Text without a prefix goes to whatever the
-Navigator spoke in last: the newest open Finding, or the active Consult.
+**Findings are numbered.** Each one a session raises gets the next number
+(`[important] #2 src/...`), and Understanding Checks still unanswered from
+an earlier session are numbered afresh at startup. `#` alone lists the
+open ones with severity, location and question. `#2 <text>` answers Finding
+2, whichever was raised last. `#2 -` sets it aside: it is closed without
+counting as understood, and the next start no longer reports it. A number
+that is unknown or closed gets a short notice and costs no call.
+
+**Replying in plain text.** Text without a prefix answers the newest open
+Finding if that is what the Navigator spoke in last, else it goes to the
+active Consult. The header of every answer says where it went
+(`consult · re #2`, `consult · Tip 2/3` or plain `consult`).
 A reply to a Finding is a turn of the Ticket's Consult (it starts one if
 there is none yet), so the Navigator judges it with your code, the Ticket
 and the repo in view, and every answer is shown. A Finding stays open
 until a reply shows you got the point - the Navigator then says in one
 sentence why it is right - and your next plain text goes to the
-conversation before it again. With nothing open, plain text just triggers
+Consult. With nothing open and no Consult, plain text just triggers
 an Ask, like `Enter`. `Enter` and `a` + `Enter` always review, whatever
 conversation is active.
 

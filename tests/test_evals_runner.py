@@ -412,7 +412,7 @@ def test_a_write_step_pastes_a_fixture_file_before_the_input(tmp_path, fixtures)
     "answer, ok",
     [
         ("[important] #1 app.py:5 - what does total return for [1, 2]?", True),
-        ("[important] app.py:5 - what does total return for [1, 2]?", False),
+        ("[important] #1 app.py - what does total return for [1, 2]?", False),
         ("[minor] #2 app.py:3 - why a loop? why t?", False),
     ],
 )

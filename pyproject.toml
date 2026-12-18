@@ -30,3 +30,7 @@ evals = ["pyyaml"]
 [tool.pytest.ini_options]
 # Golden fixtures under evals/ contain their own tests; never collect them.
 testpaths = ["tests"]
+
+[tool.ruff]
+# The golden fixtures are the Driver's project, rough edges included.
+extend-exclude = ["evals/fixtures"]
