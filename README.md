@@ -61,7 +61,8 @@ It also speaks up on its own after a pause - see **Nudge** below.
 - **Nudge** - passive. If you stop typing for `--idle` seconds (default 8),
   the Navigator looks at your unstaged `git diff` and reviews it
   automatically. This is the "senior dev glancing over" behavior - it
-  catches things even when you don't think to ask.
+  catches things even when you don't think to ask. It waits while you are
+  in a Consult - see **Nudges wait during a Consult** below.
 - **Ask** - on demand. Press `Enter` in the Navigator's terminal and it
   reviews immediately, skipping the idle wait *and* the hourly budget below.
   You asked directly, so it's not throttled.
@@ -78,6 +79,14 @@ your question. What you get back depends on what you asked:
   does that hold?") gets checked for complexity, data structures, design
   and best practices. If it has a weak spot you get a question that leads
   you there; if it's sound, a one-line confirmation.
+
+**Nudges wait during a Consult.** For 10 minutes after your last Consult
+turn (`?`, `? <question>`, `?! <question>`, `#2 <text>`, or plain text
+answering the Consult or a Finding) a pause triggers no review, so it can
+neither spoil a Tip nor grab your next reply. The first time one is held
+back, a grey notice says so. The changed files are reviewed at the first
+pause once the Consult has been quiet that long. `Enter` and `a` + `Enter`
+still review right away, and `?!` alone ends the wait.
 
 **Stuck? Type `?` alone.** You don't need to know what to ask. Each `?`
 in the same Consult gets you one level more help, and the header shows

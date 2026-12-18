@@ -31,6 +31,8 @@ Token-saving measures (in this order):
   3. Hash dedupe          — the same code is never checked twice
   4. Hourly budget        — a hard cap on automatic LLM calls (manual
                              Ask requests bypass it — you asked, you pay)
+
+While a Consult is active, the passive Nudge waits.
 """
 
 import argparse
@@ -45,7 +47,7 @@ import uuid
 from collections import deque
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
-from threading import Timer
+from threading import RLock, Timer
 
 try:
     from watchdog.events import FileSystemEventHandler
@@ -59,6 +61,7 @@ DEFAULT_IDLE_SECONDS = 8  # how long you can pause before the passive Nudge fire
 MIN_CHANGED_LINES = 3  # ignore smaller changes (Nudge only — Ask always runs)
 MAX_DIFF_LINES = 160  # cap on the context sent out
 DEFAULT_BUDGET = 15  # LLM calls per hour, Nudges only
+CONSULT_ACTIVE_MINUTES = 10  # Nudges wait this long after a Consult turn
 FILE_CONTEXT_CAP = 400  # touched-file full content sent only up to this many lines
 PROJECT_CONTEXT_BUDGET = 300  # CONTEXT.md + ADRs, combined line budget
 TICKET_CONTEXT_BUDGET = 300  # Ticket + its spec, combined line budget
@@ -453,6 +456,7 @@ MSG = {
         "watching_for": "watching for: {items}",
         "session_ended": "Session ended.",
         "budget_exhausted": "(hourly budget used up — local checks keep running)",
+        "review_held": "(review waits until the Consult is quiet - Enter reviews now)",
         "nothing_pending": "(nothing to review yet)",
         "already_reviewed": "(no new changes since the last review)",
         "nothing_to_raise": "(reviewed - nothing worth a question right now)",
@@ -508,6 +512,7 @@ MSG = {
         "watching_for": "achtet auf: {items}",
         "session_ended": "Session beendet.",
         "budget_exhausted": "(Stundenbudget aufgebraucht — lokale Checks laufen weiter)",
+        "review_held": "(Review wartet, bis der Consult ruht - Enter prueft jetzt)",
         "nothing_pending": "(noch nichts zu pruefen)",
         "already_reviewed": "(keine neuen Aenderungen seit der letzten Pruefung)",
         "nothing_to_raise": "(geprueft - gerade nichts, was eine Frage wert waere)",
@@ -561,7 +566,9 @@ def run(cmd, cwd=None, timeout=60, input=None):
         r = subprocess.run(
             cmd,
             cwd=cwd,
-            input=input,
+            # Never the Driver's stdin: on Windows, git hangs on a piped one
+            # while the prompt is reading it, stalling the passive Nudge.
+            **({"stdin": subprocess.DEVNULL} if input is None else {"input": input}),
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -964,6 +971,7 @@ class Navigator:
         idle_seconds,
         llm_runner=None,
         gh_runner=None,
+        clock=time.time,
     ):
         self.root = Path(root).resolve()
         self.model = model
@@ -974,6 +982,9 @@ class Navigator:
         self.idle_seconds = idle_seconds
         self.llm_runner = llm_runner or run
         self.gh_runner = gh_runner or run
+        self.clock = clock
+        self._consult_turn_at = None  # the Driver's last Consult turn
+        self._hold_noticed = False  # one notice per window of held Nudges
         self.seen = set()  # hashes of diffs already reviewed
         self.raised = set()  # finding keys already shown this session
         self.diff_sizes = deque(maxlen=20)  # rolling diff-size baseline
@@ -1003,6 +1014,8 @@ class Navigator:
         self._turn = 0
         self.timer = None
         self.pending = set()
+        # The watcher, the timer and the prompt each run in their own thread.
+        self._lock = RLock()  # guards timer and pending
 
     # -- Context -----------------------------------------------------
 
@@ -1232,23 +1245,64 @@ class Navigator:
     # -- Flow --------------------------------------------------------
 
     def schedule(self, path):
-        self.pending.add(path)
-        if self.timer:
-            self.timer.cancel()
-        self.timer = Timer(self.idle_seconds, self.review)
-        self.timer.daemon = True
-        self.timer.start()
+        with self._lock:
+            self.pending.add(path)
+            self._start_timer(self.idle_seconds)
+
+    def _start_timer(self, seconds):
+        """(Re)start the countdown to the next passive review."""
+        with self._lock:
+            if self.timer:
+                self.timer.cancel()
+            self.timer = Timer(seconds, self.review)
+            self.timer.daemon = True
+            self.timer.start()
+
+    def _consult_seconds_left(self):
+        """How much longer the Consult counts as active; 0 once it doesn't."""
+        if self._consult_turn_at is None:
+            return 0
+        quiet = self.clock() - self._consult_turn_at
+        return max(0, CONSULT_ACTIVE_MINUTES * 60 - quiet)
+
+    def _mark_consult_turn(self):
+        if not self._consult_seconds_left():
+            self._hold_noticed = False  # a new window
+        self._consult_turn_at = self.clock()
+
+    def _close_consult_window(self):
+        """Held changes now wait for one idle pause only."""
+        self._consult_turn_at = None
+        with self._lock:
+            if self.pending:
+                self._start_timer(self.idle_seconds)
+
+    def _hold_nudge(self, seconds_left):
+        """Leave the touched files pending and come back when the window
+        closes, even if the Driver touches nothing until then."""
+        if not self._hold_noticed:
+            self._hold_noticed = True
+            self._notice(self.msg["review_held"])
+        self._start_timer(max(seconds_left, self.idle_seconds))
 
     def ask(self, mark_ai=False):
         """Manual Ask — bypasses the idle wait and the hourly budget."""
-        if self.timer:
-            self.timer.cancel()
-            self.timer = None
-        self.pending = set()
+        with self._lock:
+            if self.timer:
+                self.timer.cancel()
+                self.timer = None
+            self.pending = set()
         self.review(manual=True, flagged=mark_ai)
 
     def review(self, manual=False, flagged=False):
-        files, self.pending = list(self.pending), set()
+        """Review the current changes: a passive Nudge, which waits while a
+        Consult is active, or with `manual` an Ask."""
+        seconds_left = self._consult_seconds_left()
+        if not manual and self.pending and seconds_left:
+            self._hold_nudge(seconds_left)
+            return
+        with self._lock:
+            files, self.pending = list(self.pending), set()
         if not files and not manual:
             return
 
@@ -1299,6 +1353,17 @@ class Navigator:
             self._notice(answer)  # a failed call is not a Finding
             return
 
+        seconds_left = self._consult_seconds_left()
+        if not manual and seconds_left:
+            # The Driver turned to the Consult while this Nudge was running:
+            # drop its Findings and review the same changes again later.
+            self.seen.discard(h)
+            self.diff_sizes.pop()
+            with self._lock:
+                self.pending.update(files)
+                self._hold_nudge(seconds_left)
+            return
+
         # never repeat an already-raised finding
         fresh = []  # the new Findings, as shown
         for line in answer.splitlines():
@@ -1320,7 +1385,7 @@ class Navigator:
         view."""
         entry = self.open_checks.active()
         if entry:
-            self._consult(self._ticket_context(), text, finding=entry)
+            self._consult_turn(text, finding=entry)
 
     def finding_command(self, number, text):
         """'#n text' answers Finding n, '#n -' sets it aside and '#n' alone
@@ -1344,25 +1409,35 @@ class Navigator:
             self._spoke.pop(entry.uid, None)
             self._notice(self.msg["finding_set_aside"].format(n=number))
         else:
-            self._consult(self._ticket_context(), text, finding=entry)
+            self._consult_turn(text, finding=entry)
 
     def consult(self, question):
         """A free question in the active Ticket's Consult."""
-        self._consult(self._ticket_context(), question)
+        self._consult_turn(question)
 
     def stuck(self):
         """'?' alone - the Driver is stuck and wants the next Tip."""
-        self._consult(self._ticket_context(), None)
+        self._consult_turn(None)
 
     def fresh_consult(self, question):
         """'?!' - discard the active Ticket's Consult, stored one included;
         a question starts the new one right away."""
+        if question:
+            self._mark_consult_turn()
+        else:
+            self._close_consult_window()
         ticket = self._ticket_context()
         self.consults.drop(self.ticket)
         if question:
             self._consult(ticket, question)
         else:
             self._notice(self.msg["consult_reset"])
+
+    def _consult_turn(self, question, finding=None):
+        """A turn the Driver just typed (see _consult). It counts from now,
+        not from when a slow Ticket fetch is done."""
+        self._mark_consult_turn()
+        self._consult(self._ticket_context(), question, finding)
 
     def _consult(self, ticket, question, finding=None):
         """One turn of the active Ticket's Consult - the Driver asked the
