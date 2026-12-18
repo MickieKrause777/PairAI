@@ -65,7 +65,11 @@ def _play(case, lang, fixtures, llm_runner, judge_runner, judge_model):
         root = Path(tmp) / "repo"
         _build_fixture(fixtures / case["fixture"], root)
         session = Session(
-            root, fixtures / case["fixture"], lang, llm_runner, case.get("mode", "learn")
+            root,
+            fixtures / case["fixture"],
+            lang,
+            llm_runner,
+            case.get("mode", "learn"),
         )
         if case.get("ticket"):
             session.type(f"t {case['ticket']}")
@@ -349,7 +353,9 @@ def _project_text(root):
         if not path.is_file() or rel.parts[0] in (".git", ".review"):
             continue
         try:
-            parts.append(f"--- {rel.as_posix()} ---\n{path.read_text(encoding='utf-8')}")
+            parts.append(
+                f"--- {rel.as_posix()} ---\n{path.read_text(encoding='utf-8')}"
+            )
         except (OSError, UnicodeDecodeError):
             continue
     _, log, _ = pairai.run(["git", "log", "--oneline"], cwd=root)
@@ -359,14 +365,12 @@ def _project_text(root):
     return "\n\n".join(parts)
 
 
-
 def _judge(case, session, shown, judge_runner, judge_model):
     criteria = case.get("rubric", [])
     numbered = "\n".join(f"{i}. {c}" for i, c in enumerate(criteria, 1))
     setup = "\n\n".join(session.transcript) or "(none)"
     prompt = (
-        JUDGE_INTRO
-        + f"\n\nThe Driver's project:\n{_project_text(session.root)}\n\n"
+        JUDGE_INTRO + f"\n\nThe Driver's project:\n{_project_text(session.root)}\n\n"
         f"Setup:\n{setup}\n\n"
         f"The Navigator answered:\n{shown}\n\nCriteria:\n{numbered}\n\n"
         "For each criterion write one line: '<number>: pass|fail - <reason>'."
@@ -377,7 +381,9 @@ def _judge(case, session, shown, judge_runner, judge_model):
         timeout=180,
         input=prompt,
     )
-    raw = out if code == 0 else f"claude failed: {pairai.failure_detail(code, out, err)}"
+    raw = (
+        out if code == 0 else f"claude failed: {pairai.failure_detail(code, out, err)}"
+    )
     verdicts = _parse_verdicts(out) if code == 0 else {}
     rubric = [
         {

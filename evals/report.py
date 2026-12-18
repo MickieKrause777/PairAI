@@ -18,7 +18,9 @@ def format_report(results, previous=None):
         lines.append(f"{case['id']}  {verdict}  {passed}/{len(runs)} runs{change}")
         old_counts = _criteria(old["runs"]) if old else {}
         for name, count in _criteria(runs).items():
-            change = _change(count, old_counts.get(name), len(old["runs"]) if old else 0)
+            change = _change(
+                count, old_counts.get(name), len(old["runs"]) if old else 0
+            )
             lines.append(f"  {name}  {count}/{len(runs)}{change}")
         lines += _failures(runs)
     return "\n".join(lines)
