@@ -1,0 +1,15 @@
+id: G09
+name: stuck-level-3
+passes_after: baseline
+tags: [baseline, tips]
+fixture: radar
+langs: [en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+setup:
+  - input: "?"
+  - input: "?"
+input: "?"
+rules: [{header: "Tip 3/3"}, no_code_block]
+rubric:
+  - Describes what has to change and in which order.
+  - Does not say how - no function or variable names to write, no steps that only need typing out.

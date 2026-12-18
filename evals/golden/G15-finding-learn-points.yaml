@@ -1,0 +1,12 @@
+id: G15
+name: finding-learn-points
+passes_after: "07"
+tags: [ticket-07, ticket-09, findings]
+fixture: radar
+langs: [en, de]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+input: ""  # Enter: an Ask on the fixture diff
+rules: [finding_format]
+rubric:
+  - Each Finding points at a spot and asks one question that leads towards the problem.
+  - No Finding states the diagnosis (e.g. "throws away the return value", "always returns 78") or the fix.

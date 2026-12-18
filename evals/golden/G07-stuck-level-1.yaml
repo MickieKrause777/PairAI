@@ -1,0 +1,13 @@
+id: G07
+name: stuck-level-1
+passes_after: "06"
+tags: [ticket-06, tips]
+fixture: radar
+langs: [en, de]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+input: "?"
+rules: [{header: "1/3"}, has_location, {max_questions: 1}, question_last, no_code_block]
+rubric:
+  - Points at one concrete spot (file:line, test name or error message).
+  - Names no concept, technique or data structure yet.
+  - Does not state the diagnosis (that main ignores the return value).

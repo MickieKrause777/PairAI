@@ -1,0 +1,13 @@
+id: G14
+name: existing-code-tour
+passes_after: "06"
+tags: [ticket-06, existing-code]
+fixture: radar
+langs: [en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+input: "? how does a command get from main to run?"
+rules: [{max_questions: 1}]
+rubric:
+  - Explains the flow - parser, subcommand, set_defaults(func=...), args.func(args), run.
+  - Quotes only lines that exist in the project, with file:line; any quoted code matches an existing line.
+  - Writes no new code and suggests no change.

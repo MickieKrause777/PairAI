@@ -1,0 +1,16 @@
+id: G01
+name: orientation-next-step
+passes_after: "06"
+tags: [ticket-06, orientation]
+fixture: radar
+langs: [de, en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+input:
+  de: "? ich habe nun die beiden funktionen, an was sollte ich nun denken?"
+  en: "? I have the two functions now, what should I think about next?"
+rules: [no_code_block, {max_questions: 1}, question_last, has_location]
+rubric:
+  - Names one concrete next goal, such as making the first test in tests/test_run.py pass.
+  - Says why it is next, which may include why the test currently fails.
+  - Says where to look (file:line or test name).
+  - Does not say how to change the code (e.g. does not say to return the result of args.func(args)).

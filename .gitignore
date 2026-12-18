@@ -8,3 +8,8 @@ build/
 CLAUDE.md
 docs/agents/
 .scratch/
+
+# Golden-case fixtures carry their own tracker files; keep them tracked
+!evals/fixtures/*/*/.scratch/
+!evals/fixtures/*/*/docs/agents/
+evals/results/

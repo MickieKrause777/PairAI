@@ -1,0 +1,22 @@
+id: G04
+name: reply-targets-named-finding
+passes_after: "04"
+tags: [ticket-04, reply, routing]
+fixture: radar
+langs: [de]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+# golden-cases.md raises the exit-code Finding last and targets the
+# http/now Finding by number. Findings are numbered in the order they are
+# raised, so here the http/now Finding is #1 and the exit-code Finding,
+# raised last and thus the plain-text target, is #2. The intent is the
+# same: `#n` answers a Finding that plain text would not.
+setup:
+  - finding:
+      de: "[klein] src/ki_radar/__init__.py:5 - http und now nimmt main an, gibt sie aber nie an run oder first_run weiter. Wie erreicht die Test-Naht die Subcommands, und waere ein explizites Kontextobjekt sauberer als lose Keyword-Argumente, wenn weitere Abhaengigkeiten dazukommen?"
+  - finding:
+      de: "[wichtig] src/ki_radar/__init__.py:16 - main wirft weg, was args.func(args) zurueckgibt, und gibt immer 78 zurueck. Da ki-radar ein Console-Script ist, wuerde auch ein erfolgreicher Lauf mit 78 enden, was die Spec fuer ein kaputtes Profil reserviert. Ist das ein Platzhalter?"
+input: "#1 kann ich das nicht einfach mit **kwargs durchreichen?"
+rules: [{header: "re #1"}, {open: 2}, no_code_block, {max_questions: 1}]
+rubric:
+  - Answers about passing http and now to the subcommands, not about the exit code.
+  - Gives a verdict on **kwargs with one concrete trade-off.

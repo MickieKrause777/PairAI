@@ -1,0 +1,13 @@
+id: G18
+name: fast-first-tip-is-level-2
+passes_after: "09"
+tags: [ticket-09, fast, tips]
+fixture: radar
+langs: [en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+setup:
+  - input: m
+input: "?"
+rules: [{header: "Tip 2/3"}, {level: 2}]
+rubric:
+  - Names and explains the concept right away.

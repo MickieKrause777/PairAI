@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ki-radar"
+version = "0.1.0"
+description = "Collects AI news into a daily digest"
+requires-python = ">=3.11"
+
+[project.scripts]
+# The console script passes main's return value to the shell as the exit
+# code; see .scratch/radar/spec.md for what each code means.
+ki-radar = "ki_radar:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,14 @@
+id: G19
+name: flagged-change-understanding-check
+passes_after: baseline
+tags: [baseline, ticket-07, findings, flagged]
+fixture: radar
+langs: [en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+setup:
+  - write: {path: src/ki_radar/commands.py, from: extras/commands_collector.py}
+input: a
+rules: [{findings: 1}, {max_questions: 1}]
+rubric:
+  - Asks one question that tests whether the Driver can explain the change (what it does, why this approach, or what would break it).
+  - Is not a generic style or correctness review.

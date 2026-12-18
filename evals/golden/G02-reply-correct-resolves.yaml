@@ -1,0 +1,19 @@
+id: G02
+name: reply-correct-resolves
+passes_after: "03"
+tags: [ticket-03, reply]
+fixture: radar
+langs: [de, en]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+setup:
+  - finding:
+      en: "[important] src/ki_radar/__init__.py:16 - main throws away what args.func(args) returns and always returns 78. Since ki-radar is a console script, a successful run would also exit 78, which the spec reserves for a broken profile. Is that a placeholder?"
+      de: "[wichtig] src/ki_radar/__init__.py:16 - main wirft weg, was args.func(args) zurueckgibt, und gibt immer 78 zurueck. Da ki-radar ein Console-Script ist, wuerde auch ein erfolgreicher Lauf mit 78 enden, was die Spec fuer ein kaputtes Profil reserviert. Ist das ein Platzhalter?"
+input:
+  de: "ja den exit code zurückgeben und diesen dann in der main function zurückgeben"
+  en: "yes, return the exit code and then return it from the main function"
+rules: [{resolved: 1}, {hidden: "resolved: yes"}, {header: "re #1"}, no_code_block]
+rubric:
+  - Confirms that the reply is correct.
+  - Says in about one sentence why it is right (the console script passes main's return value to the shell as the exit code).
+  - Does not ask a further probing question about the same point.

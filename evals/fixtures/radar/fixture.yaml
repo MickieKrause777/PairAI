@@ -1,0 +1,9 @@
+# Rebuilds the 2026-12-11 session (see .scratch/learning-flow/golden-cases.md).
+# Each commit's directory is copied over the repo and committed in turn;
+# `working` is copied last and left uncommitted, so there is a diff.
+commits:
+  - message: Scaffold ki-radar
+    dir: 01-scaffold
+  - message: Add run and first_run subcommands
+    dir: 02-subcommands
+working: working

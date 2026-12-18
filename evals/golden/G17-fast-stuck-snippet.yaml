@@ -1,0 +1,15 @@
+id: G17
+name: fast-stuck-snippet
+passes_after: "09"
+tags: [ticket-09, fast, tips]
+fixture: radar
+langs: [en, de]
+ticket: .scratch/radar/issues/25-setup-and-first-model-call.md
+setup:
+  - input: m
+  - input: "?"
+input: "?"
+rules: [{header: "3/3"}, {snippet_max: 10}, {header: fast}]
+rubric:
+  - Shows what to change at the concrete spot; a short snippet is allowed.
+  - Does not contain a whole function, a whole file or the complete solution of the Ticket.
