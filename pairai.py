@@ -561,7 +561,9 @@ def run(cmd, cwd=None, timeout=60, input=None):
         r = subprocess.run(
             cmd,
             cwd=cwd,
-            input=input,
+            # Never the Driver's stdin: on Windows, git hangs on a piped one
+            # while the prompt is reading it, stalling the passive Nudge.
+            **({"stdin": subprocess.DEVNULL} if input is None else {"input": input}),
             capture_output=True,
             encoding="utf-8",
             errors="replace",
