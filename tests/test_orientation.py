@@ -68,7 +68,7 @@ PROMPT_PARTS = {
         "A question about existing code",
         "quote lines that already exist, with file:line",
         '"Where was I?"',
-        "the Ticket in one sentence, the recent commits, the open",
+        "the Ticket in exactly one short sentence, the recent commits, the open",
         "Explain a named concept",
         "a documentation pointer",
         "no escalation",
@@ -87,7 +87,7 @@ PROMPT_PARTS = {
         "Eine Frage zu vorhandenem Code",
         "vorhandene Zeilen mit datei:zeile zitieren",
         '"Wo war ich?"',
-        "das Ticket in einem Satz, die letzten Commits, die offenen",
+        "das Ticket in genau einem kurzen Satz, die letzten Commits, die offenen",
         "Ein benanntes Konzept erklaeren",
         "Verweis auf die Dokumentation",
         "keine Eskalation",
@@ -230,3 +230,15 @@ def test_a_repo_without_commits_gets_no_suggestion(tmp_path, capsys):
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
 
     assert SUGGESTION["en"] not in _banner(tmp_path, Clock(10**10), capsys)
+
+
+def test_the_consult_gets_touched_files_with_line_numbers(git_repo):
+    (git_repo / "foo.py").write_text(
+        "def foo():\n    x = 2\n    return x\n", encoding="utf-8"
+    )
+    llm = make_llm_runner(["It returns x."])
+    nav = _navigator(git_repo, llm, Clock(0))
+
+    nav.handle_input("? what does foo return?")
+
+    assert "1: def foo():\n2:     x = 2\n3:     return x" in llm.inputs[0]
