@@ -68,8 +68,22 @@ It also speaks up on its own after a pause - see **Nudge** below.
   You asked directly, so it's not throttled.
 
 **Consult - when you're the one with the question.** Type `?` followed by
-your question. What you get back depends on what you asked:
+your question. Worth asking are the things that cost time and teach
+nothing, as much as your own ideas. What you get back depends on what you
+asked:
 
+- **What next?** ("what should I think about now?") names the next
+  concrete goal, why it is next (including why a test currently fails) and
+  where to look (`file:line`, test name). Never how to build it.
+- **`? where was I?`** is for coming back after a break: the Ticket in a
+  sentence, your recent commits, the open Findings and the next goal. After
+  14 days without a commit or a turn in the Ticket's Consult, the startup
+  banner suggests it.
+- **Existing code** ("how does a command get from `main` to `run`?") gets
+  the flow explained, quoting existing lines with `file:line`.
+- **A concept** ("explain dependency injection") gets a short explanation
+  and a pointer to the docs. Applying it to your code stays your job, and
+  asking costs no Tip level.
 - **A fact** ("what does `zip` do with inputs of different length?") is
   answered directly, with a pointer to the docs where useful.
 - **A request for the solution** ("how do I make this fast?") is not
@@ -78,7 +92,10 @@ your question. What you get back depends on what you asked:
 - **Your own approach** ("I'd turn `items` into a set once, then loop -
   does that hold?") gets checked for complexity, data structures, design
   and best practices. If it has a weak spot you get a question that leads
-  you there; if it's sound, a one-line confirmation.
+  you there; if it's sound, a confirmation that says why.
+
+Every answer adds something you didn't have (a fact, a pointer, an
+explanation or a verdict) and asks at most one question, at the end.
 
 **Nudges wait during a Consult.** For 10 minutes after your last Consult
 turn (`?`, `? <question>`, `?! <question>`, `#2 <text>`, or plain text
@@ -92,8 +109,10 @@ still review right away, and `?!` alone ends the wait.
 in the same Consult gets you one level more help, and the header shows
 where you are (`Tip 2/3`):
 
-1. a counter-question, or a pointer to where to look
-2. the concept, technique, data structure or target complexity to read up on
+1. one concrete spot (`file:line`, test name or error message) and a
+   question about it
+2. the concept, technique, data structure or target complexity that
+   unlocks the problem, explained in two or three sentences
 3. in prose, what has to change and in which order - but not how
 
 There is no level 4: the next step would be the solution, so a fourth `?`

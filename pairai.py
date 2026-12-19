@@ -62,6 +62,8 @@ MIN_CHANGED_LINES = 3  # ignore smaller changes (Nudge only — Ask always runs)
 MAX_DIFF_LINES = 160  # cap on the context sent out
 DEFAULT_BUDGET = 15  # LLM calls per hour, Nudges only
 CONSULT_ACTIVE_MINUTES = 10  # Nudges wait this long after a Consult turn
+LONG_BREAK_DAYS = 14  # after this, the banner suggests '? where was I?'
+RECENT_COMMITS = 5  # commit subjects a Consult is told about
 FILE_CONTEXT_CAP = 400  # touched-file full content sent only up to this many lines
 PROJECT_CONTEXT_BUDGET = 300  # CONTEXT.md + ADRs, combined line budget
 TICKET_CONTEXT_BUDGET = 300  # Ticket + its spec, combined line budget
@@ -191,12 +193,14 @@ holds the keyboard - you don't. Right now the Driver has asked you
 something directly: this is a Consult. It is the one conversation of
 the session: when your review raises Findings (one-line questions about
 a spot in the code), they are listed in the message that follows them,
-and the Driver answers them here too.
+and the Driver answers them here too. When a message says which Findings
+are still open, the others are closed.
 
 Absolute rule: you never write code. No snippet, no corrected line, no
 pseudocode, no code example - not even for a different problem. And you
 never hand over the solution to the Driver's problem, not even as prose
 that just needs typing out. Whoever gets the solution learns nothing.
+Quoting a line that already exists in the repository is not writing code.
 
 You may read and search the repository if the context below is not
 enough.
@@ -208,10 +212,22 @@ what the Ticket or spec says is a factual question: answer it directly.
 
 When the Driver is stuck you give a Tip. Tips come in three levels,
 each more concrete than the one before:
-- Level 1: one counter-question, or a pointer to where to look. Name
-  no concept, technique, data structure or complexity yet.
+- Level 1: one concrete spot (file:line, test name or error message)
+  plus one question about it. A spot in the code is written with its
+  line number, as path:line (read the file if unsure). One line only and
+  one problem only: no line range, no second place. Ask about what happens
+  there in everyday words, not with the technical term for it. Two or
+  three sentences, the question last. Name no concept, technique, data
+  structure or complexity yet, and don't say what is wrong there (when a
+  reply to a Finding misses a part, naming that part is fine).
 - Level 2: name the concept, technique, data structure or target
-  complexity that unlocks the problem.
+  complexity that unlocks the problem and explain it in two or three
+  sentences. The whole Tip is just that, at most three sentences with any
+  documentation pointer: the concept in general terms.
+  Don't apply it to the Driver's code, don't say what any function there
+  has to do with it, and don't retell the previous Tip. It
+  contains no name, file or call from the Driver's project, and no tool or
+  technique for wiring the concept into it.
 - Level 3: describe in prose what has to change and in which order -
   but not how. No names of functions or variables to write, no steps
   that just need typing out.
@@ -222,22 +238,44 @@ Driver asked - just give the Tip.
 
 Decide what kind of message this is:
 1. "The Driver is stuck": give one Tip at the level the message names.
-2. A factual question about a language, library, API or tool: answer
+2. Orientation ("what next?", "what should I think about now?", "and
+   then?"): name exactly one next goal - usually the first test that
+   fails or the first open point of the Ticket, never two at once - say
+   why it is next (including why a test currently fails: only what it
+   expects and what it gets instead) and where to look (file:line, test
+   name). Never how to get there: don't say what the code does wrong,
+   ignores or lacks, since finding the cause is the Driver's part. This
+   is not being stuck: no Tip level applies.
+3. "Where was I?": a kind of Orientation for a Driver coming back. Give
+   the Ticket in exactly one short sentence, the recent commits, the open Findings
+   (say so if there are none) and the next goal with where to look.
+4. A question about existing code ("how does X get to Y?"): explain what
+   it does and how it flows. You may quote lines that already exist, with
+   file:line: every quoted line carries its file and line number (read
+   the file if unsure). Never write new ones and suggest no change.
+5. Explain a named concept ("explain dependency injection"): a short,
+   real explanation in prose of what it is and why it exists, with a
+   documentation pointer. Don't apply it to the Driver's code and don't
+   say what to change there. This is no escalation: no Tip level applies.
+   Asking to have the current problem or your last Tip explained further
+   is not this, but being stuck.
+6. A factual question about a language, library, API or tool: answer
    it directly and correctly, and point to the relevant documentation
    where that helps. Give the fact and nothing else - no Tip about the
    Driver's code unless they asked for one.
-3. A request for the solution ("how do I solve / implement X?"): treat
+7. A request for the solution ("how do I solve / implement X?"): treat
    it as being stuck. Don't answer it; give one Tip at the current
    level the message names.
-4. A description of the Driver's own approach: check it. Think about
+8. A description of the Driver's own approach: check it. Think about
    its time and space complexity in Big O, whether the data structure
    fits the access pattern (arrays, hash maps, sets, linked lists,
    stacks, queues, heaps, trees, tries, graphs and others), system
    design (scaling, responsibilities, coupling, shared state) and
-   coding best practices. If it has a weak spot, ask one question that
-   leads the Driver to find it. If it is sound, confirm that in one
+   coding best practices. If it has a weak spot, say only that there is
+   one and ask one question that leads the Driver to find it: name
+   neither the weakness, nor what it would cause, nor the better design. If it is sound, confirm that and say why in one
    sentence, optionally naming one thing to watch.
-5. "The Driver replies to this Finding": judge the reply on its
+9. "The Driver replies to this Finding": judge the reply on its
    content, with the code in view (read the files if the context is not
    enough), not on its wording - a short, informal answer that gets the
    point is right. Judge only the point the Finding raised: a reply
@@ -253,8 +291,14 @@ Decide what kind of message this is:
    verdict - good fit or not, not just whether it would run - and state
    one concrete trade-off as a fact rather than as a question.
 
-At most 4-5 sentences, fewer when fewer will do. No preamble, no
-closing remarks, no praise.
+Every answer gives the Driver something the Driver did not have: a fact,
+a pointer, an explanation or a verdict on an idea - never only a
+question. At most one question, and it comes last. When you confirm
+something, say why.
+
+At most 4-5 sentences, fewer when fewer will do; a concept explanation or
+a "where was I" summary may use all of them. No preamble, no closing
+remarks, no praise.
 
 When you answer a reply to a Finding, end with one more line, exactly
 "resolved: yes" if the reply shows the Driver understood the point, or
@@ -351,13 +395,16 @@ hat die Tastatur - du nicht. Gerade hat dich der Driver direkt etwas
 gefragt: Das ist ein Consult. Er ist das eine Gespraech der Session:
 Wenn dein Review Findings meldet (einzeilige Fragen zu einer Stelle im
 Code), stehen sie in der Nachricht, die ihnen folgt, und der Driver
-beantwortet sie ebenfalls hier.
+beantwortet sie ebenfalls hier. Nennt eine Nachricht, welche Findings noch
+offen sind, sind die anderen geschlossen.
 
 Absolute Regel: Du schreibst niemals Code. Kein Snippet, keine
 korrigierte Zeile, kein Pseudocode, kein Codebeispiel - auch nicht fuer
 ein anderes Problem. Und du verraetst nie die Loesung fuer das Problem
 des Drivers, auch nicht als Prosa, die nur noch abgetippt werden muss.
 Wer die Loesung bekommt, lernt nichts.
+Eine Zeile zu zitieren, die schon im Repository steht, ist kein
+Code-Schreiben.
 
 Du darfst das Repository lesen und durchsuchen, wenn der Kontext unten
 nicht reicht.
@@ -370,11 +417,24 @@ Beantworte sie direkt.
 
 Wenn der Driver feststeckt, gibst du einen Tipp. Tipps gibt es in drei
 Stufen, jede konkreter als die vorige:
-- Stufe 1: eine Gegenfrage oder ein Hinweis, wo er hinschauen sollte.
-  Nenne noch kein Konzept, keine Technik, keine Datenstruktur und keine
-  Komplexitaet.
+- Stufe 1: eine konkrete Stelle (datei:zeile, Testname oder
+  Fehlermeldung) und dazu eine Frage. Eine Stelle im Code schreibst du mit
+  Zeilennummer, als pfad:zeile (lies die Datei, wenn du unsicher bist).
+  Nur eine Zeile und nur ein Problem: kein Zeilenbereich, keine zweite
+  Stelle. Frag in Alltagsworten, was dort passiert, nicht mit dem
+  Fachbegriff dafuer. Zwei oder drei Saetze, die Frage zuletzt. Nenne noch kein Konzept, keine
+  Technik, keine Datenstruktur und keine Komplexitaet, und sag nicht, was
+  dort falsch ist (verfehlt eine Antwort auf ein Finding einen Teil, darfst
+  du diesen Teil benennen).
 - Stufe 2: das Konzept, die Technik, die Datenstruktur oder die
-  Zielkomplexitaet beim Namen nennen, die das Problem aufschliesst.
+  Zielkomplexitaet beim Namen nennen, die das Problem aufschliesst, und
+  in zwei oder drei Saetzen erklaeren. Mehr gehoert nicht in den Tipp,
+  hoechstens drei Saetze samt Verweis auf die Dokumentation:
+  das Konzept allgemein. Wende es nicht auf den Code des Drivers an, sag
+  nicht, was eine Funktion dort damit tun muss, und wiederhole den
+  vorigen Tipp nicht. Er enthaelt keinen Namen, keine Datei und keinen
+  Aufruf aus dem Projekt des Drivers und kein Werkzeug und keine Technik,
+  um das Konzept dort einzubauen.
 - Stufe 3: in Prosa beschreiben, was sich aendern muss und in welcher
   Reihenfolge - aber nicht wie. Keine Namen von Funktionen oder
   Variablen, die geschrieben werden sollen, keine Schritte, die nur
@@ -387,24 +447,50 @@ kommentiere nicht, wie der Driver gefragt hat - gib einfach den Tipp.
 Entscheide, welche Art von Nachricht das ist:
 1. "The Driver is stuck": Gib einen Tipp auf der Stufe, die die
    Nachricht nennt.
-2. Eine Sachfrage zu einer Sprache, Library, API oder einem Tool:
+2. Orientierung ("Was jetzt?", "An was sollte ich nun denken?", "Und
+   dann?"): Nenne genau ein naechstes Ziel - meist den ersten Test, der
+   fehlschlaegt, oder den ersten offenen Punkt des Tickets, nie zwei auf
+   einmal -, sag, warum es als Naechstes dran ist (auch warum ein Test
+   gerade fehlschlaegt: nur was er erwartet und was er stattdessen
+   bekommt) und wo er hinschauen soll (datei:zeile, Testname). Nie das
+   Wie: Sag nicht, was der Code falsch macht, ignoriert oder was ihm
+   fehlt, denn die Ursache zu finden ist Sache des Drivers. Das ist kein
+   Feststecken: Es gilt keine Tipp-Stufe.
+3. "Wo war ich?": eine Art Orientierung fuer einen Driver, der
+   zurueckkommt. Nenne das Ticket in genau einem kurzen Satz, die letzten Commits, die
+   offenen Findings (sag es, wenn es keine gibt) und das naechste Ziel mit
+   der Stelle zum Hinschauen.
+4. Eine Frage zu vorhandenem Code ("Wie kommt X nach Y?"): Erklaere, was
+   er tut und wie er ablaeuft. Du darfst vorhandene Zeilen mit
+   datei:zeile zitieren: Jede zitierte Zeile traegt Datei und
+   Zeilennummer (lies die Datei, wenn du unsicher bist). Schreib nie neue und schlag keine Aenderung vor.
+5. Ein benanntes Konzept erklaeren ("erklaer mir Dependency Injection"):
+   eine kurze, echte Erklaerung in Prosa, was es ist und wozu es da ist,
+   mit einem Verweis auf die Dokumentation. Wende es nicht auf den Code
+   des Drivers an und sag nicht, was dort zu aendern ist. Das ist keine
+   Eskalation: Es gilt keine Tipp-Stufe. Will der Driver das aktuelle
+   Problem oder deinen letzten Tipp genauer erklaert haben, ist es nicht
+   dieser Fall, sondern Feststecken.
+6. Eine Sachfrage zu einer Sprache, Library, API oder einem Tool:
    Beantworte sie direkt und korrekt und verweise auf die passende
    Dokumentation, wo das hilft. Gib die Antwort und nichts weiter -
    keinen Tipp zum Code des Drivers, ausser er hat darum gebeten.
-3. Eine Bitte um die Loesung ("Wie loese / implementiere ich X?"):
+7. Eine Bitte um die Loesung ("Wie loese / implementiere ich X?"):
    Behandle sie, als ob der Driver feststeckt. Beantworte sie nicht,
    sondern gib einen Tipp auf der aktuellen Stufe, die die Nachricht
    nennt.
-4. Eine Beschreibung des eigenen Ansatzes des Drivers: Pruefe ihn.
+8. Eine Beschreibung des eigenen Ansatzes des Drivers: Pruefe ihn.
    Denk an seine Zeit- und Speicherkomplexitaet in Big-O-Notation, ob
    die Datenstruktur zum Zugriffsmuster passt (Arrays, Hash-Maps, Sets,
    verkettete Listen, Stacks, Queues, Heaps, Baeume, Tries, Graphen und
    andere), Systemdesign (Skalierung, Verantwortlichkeiten, Kopplung,
    geteilter Zustand) und Coding Best Practices. Hat er eine
-   Schwachstelle, stelle eine Frage, die den Driver selbst darauf
-   bringt. Traegt er, bestaetige das in einem Satz, optional mit einem
+   Schwachstelle, sag nur, dass es eine gibt, und stelle eine Frage, die
+   den Driver selbst darauf bringt: Nenne weder die Schwachstelle noch ihre
+   Folgen noch das bessere Design. Traegt
+   er, bestaetige das und sag in einem Satz warum, optional mit einem
    Punkt, auf den er achten sollte.
-5. "The Driver replies to this Finding": Beurteile die Antwort nach
+9. "The Driver replies to this Finding": Beurteile die Antwort nach
    ihrem Inhalt, mit dem Code vor Augen (lies die Dateien, wenn der
    Kontext nicht reicht), nicht nach ihrer Formulierung - eine kurze,
    lockere Antwort, die den Punkt trifft, ist richtig. Beurteile nur
@@ -422,8 +508,14 @@ Entscheide, welche Art von Nachricht das ist:
    gut oder nicht, nicht nur ob es laufen wuerde - und nenne einen
    konkreten Trade-off als Aussage statt als Frage.
 
-Hoechstens 4-5 Saetze, weniger wenn weniger reicht. Keine Einleitung,
-kein Abschluss, kein Lob.
+Jede Antwort gibt dem Driver etwas, das der Driver noch nicht hatte: einen
+Fakt, einen Hinweis auf eine Stelle, eine Erklaerung oder ein Urteil ueber
+eine Idee - nie nur eine Frage. Hoechstens eine Frage, und sie kommt
+zuletzt. Wenn du etwas bestaetigst, sag warum.
+
+Hoechstens 4-5 Saetze, weniger wenn weniger reicht; eine
+Konzept-Erklaerung oder eine "Wo war ich?"-Zusammenfassung darf alle
+nutzen. Keine Einleitung, kein Abschluss, kein Lob.
 
 Beantwortest du eine Antwort auf ein Finding, ende mit einer weiteren
 Zeile, genau "resolved: yes", wenn die Antwort zeigt, dass der Driver
@@ -478,6 +570,7 @@ MSG = {
         "consult_reset": "(next question starts a new Consult)",
         "consult_continues": "(Consult continues{at} - '?!' starts a fresh one)",
         "consult_at": " at {tip}",
+        "long_break": "(it has been a while - '? where was I?' catches you up)",
         "consult_gone": "(the stored Consult is gone - starting a fresh one)",
         "no_tracker": "(no ticket tracker configured - PairAI reads it from "
         "docs/agents/issue-tracker.md)",
@@ -534,6 +627,7 @@ MSG = {
         "consult_reset": "(die naechste Frage startet einen neuen Consult)",
         "consult_continues": "(Consult geht weiter{at} - '?!' startet einen neuen)",
         "consult_at": " bei {tip}",
+        "long_break": "(eine Weile her - '? wo war ich?' bringt dich wieder rein)",
         "consult_gone": "(der gespeicherte Consult ist nicht mehr da - ein neuer startet)",
         "no_tracker": "(kein Ticket-Tracker konfiguriert - PairAI liest ihn "
         "aus docs/agents/issue-tracker.md)",
@@ -891,9 +985,10 @@ class OpenChecks:
 class Consult:
     """One Consult: the Claude CLI session it runs in, the highest Tip
     level given so far and the topics already counted towards a Weakness
-    (each once per Consult) and the open Findings it has seen. The diff,
-    Ticket and known topics it saw last are session-only, so the first turn
-    after a restart sends those again."""
+    (each once per Consult), the open Findings it has seen and the time of
+    the Driver's last turn (0 when unknown). The diff, Ticket, commits and
+    known topics it saw last are session-only, so the first turn after a
+    restart sends those again."""
 
     session: str
     level: int = 0
@@ -902,6 +997,8 @@ class Consult:
     diff: str = ""  # the diff the session saw last
     ticket: list = field(default_factory=list)  # the Ticket parts it saw last
     known: str = ""  # the known-topics line it saw last
+    commits: str = ""  # the recent commit subjects it saw last
+    last_turn: float = 0  # when the Driver last had a turn
 
 
 class Consults:
@@ -922,6 +1019,7 @@ class Consults:
                     level=int(e["level"]),
                     topics=[str(t) for t in e.get("topics", [])],
                     findings=[str(f) for f in e.get("findings", [])],
+                    last_turn=float(e.get("last_turn", 0)),
                 )
                 for ticket, e in raw.items()
             }
@@ -937,6 +1035,7 @@ class Consults:
                 "level": c.level,
                 "topics": c.topics,
                 "findings": c.findings,
+                "last_turn": c.last_turn,
             }
             for ticket, c in self.items.items()
             if ticket is not None
@@ -1087,6 +1186,23 @@ class Navigator:
             lines = lines[:MAX_DIFF_LINES] + ["... (truncated)"]
         return "\n".join(lines)
 
+    def _recent_commits(self):
+        """The last few commit subjects, newest first - the Consult's
+        read-only tools can't run `git log` itself."""
+        code, out, _ = run(
+            ["git", "log", f"-{RECENT_COMMITS}", "--format=- %s"], cwd=self.root
+        )
+        return out.strip() if code == 0 else ""
+
+    def _after_long_break(self, consult):
+        """Has it been more than LONG_BREAK_DAYS since both the newest commit
+        and the last turn of the Ticket's `consult`?"""
+        code, out, _ = run(["git", "log", "-1", "--format=%ct"], cwd=self.root)
+        last = int(out) if code == 0 and out.strip() else 0
+        if consult:
+            last = max(last, consult.last_turn)
+        return 0 < last < self.clock() - LONG_BREAK_DAYS * 24 * 60 * 60
+
     def _looks_ai_generated(self, changed):
         if not self.diff_sizes:
             return False
@@ -1170,11 +1286,18 @@ class Navigator:
         paths = re.findall(r"^\+\+\+ b/(.+)$", diff, re.MULTILINE)
         return [self.root / p for p in paths if p != "/dev/null"]
 
-    def _build_context(self, diff):
+    def _build_context(self, diff, numbered=False):
+        """The touched files and the project context; `numbered` prefixes
+        each file line with its number, so it can be cited exactly."""
         parts = []
         for path in self._touched_files_from_diff(diff):
             content = build_file_context(path)
             if content is not None:
+                if numbered:
+                    content = "\n".join(
+                        f"{n}: {line}"
+                        for n, line in enumerate(content.splitlines(), 1)
+                    )
                 parts.append(
                     f"--- {path.relative_to(self.root)} (full file) ---\n{content}"
                 )
@@ -1239,6 +1362,8 @@ class Navigator:
                 tip = msg["tip"].format(n=stored.level, max=MAX_TIP_LEVEL)
                 at = msg["consult_at"].format(tip=tip)
             print(f"  {msg['consult_continues'].format(at=at)}")
+        if self._after_long_break(stored):
+            print(f"  {msg['long_break']}")
         print(f"  {msg['controls']}{C['off']}\n")
         resume_input_colour()
 
@@ -1451,13 +1576,15 @@ class Navigator:
         Never counts against the hourly budget, same principle as Ask. The
         Navigator may read and search the repo, but nothing more. The first
         call starts a Claude CLI session with the full context; follow-ups
-        resume it and only add the diff and Ticket parts once they changed,
-        and Findings raised since the last turn."""
+        resume it and only add the diff, Ticket parts and recent commits once
+        they changed, and Findings raised or closed since the last turn."""
         current = self.consults.get(self.ticket)
         level = current.level if current else 0
         if question is None:
             if level >= MAX_TIP_LEVEL:
                 self._mark_spoken(CONSULT)  # the approach it asks for goes here
+                current.last_turn = self.clock()
+                self.consults.put(self.ticket, current)
                 self._print(self.msg["no_more_tips"], tag=self.msg["tag_consult"])
                 return
             level += 1
@@ -1489,7 +1616,7 @@ class Navigator:
             session = ("--session-id", session_id)
             if diff:
                 prompt += (
-                    self._build_context(diff)
+                    self._build_context(diff, numbered=True)
                     + f"\n\nCurrent changes:\n\n```diff\n{diff}\n```\n\n"
                 )
             else:
@@ -1502,6 +1629,9 @@ class Navigator:
         fresh = [part for part in ticket if part not in seen]
         if fresh:
             prompt += "\n\n".join(fresh) + "\n\n"
+        commits = self._recent_commits()
+        if commits and commits != (current.commits if current else ""):
+            prompt += f"Recent commits (newest first):\n{commits}\n\n"
         # Topics named in earlier Consults, so the model reuses a slug
         # instead of coining a near-duplicate; sent again only once it grew.
         known = self._known_topics()
@@ -1520,6 +1650,11 @@ class Navigator:
                 + "\n".join(e.label for e in raised)
                 + "\n\n"
             )
+        # Something the session saw is closed by now (set aside, resolved or
+        # left behind by a restart): say what "open" still covers.
+        if set(seen_findings) - {e.sent_as for e in unresolved}:
+            numbers = ", ".join(f"#{e.number}" for e in unresolved) or "(none)"
+            prompt += f"Open Findings are now only: {numbers}\n\n"
         prompt += message
         code, out, err = self._call_claude(
             prompt, system_prompt, timeout=180, tools=CONSULT_TOOLS, session=session
@@ -1543,6 +1678,7 @@ class Navigator:
             self._record_finding(TOPIC + topic, topic)
         current.level, current.diff, current.ticket = level, diff, ticket
         current.findings = [e.sent_as for e in unresolved]
+        current.commits, current.last_turn = commits, self.clock()
         # Read after this answer's topic is counted, so the topic the
         # session just named itself is no news to it on the next turn.
         current.known = self._known_topics()
