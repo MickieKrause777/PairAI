@@ -12,7 +12,7 @@ from tests.test_reply import make_llm_runner
 
 DAY = 24 * 60 * 60
 BREAK = pairai.LONG_BREAK_DAYS * DAY
-HINT = {
+SUGGESTION = {
     "en": "(it has been a while - '? where was I?' catches you up)",
     "de": "(eine Weile her - '? wo war ich?' bringt dich wieder rein)",
 }
@@ -175,24 +175,38 @@ def test_the_banner_suggests_where_was_i_after_a_long_break_without_commits(
 ):
     last = _commit_time(git_repo)
 
-    assert HINT[lang] not in _banner(git_repo, Clock(last + BREAK), capsys, lang)
-    assert HINT[lang] in _banner(git_repo, Clock(last + BREAK + 1), capsys, lang)
+    assert SUGGESTION[lang] not in _banner(git_repo, Clock(last + BREAK), capsys, lang)
+    assert SUGGESTION[lang] in _banner(git_repo, Clock(last + BREAK + 1), capsys, lang)
 
 
-def test_the_banner_suggests_where_was_i_after_a_long_break_from_the_consult(
-    git_repo, capsys
+@pytest.mark.parametrize("turn_after_commit", [-30 * DAY, 30 * DAY])
+def test_the_break_counts_from_the_later_of_commit_and_consult_turn(
+    git_repo, capsys, turn_after_commit
 ):
     _local_tracker(git_repo)
-    clock = Clock(_commit_time(git_repo) - 30 * DAY)
+    committed = _commit_time(git_repo)
+    clock = Clock(committed + turn_after_commit)
     nav = _navigator(git_repo, make_llm_runner(["Where is the lookup?"]), clock)
     nav.handle_input(f"t {TICKET}")
     nav.handle_input("? where do I start?")
-    asked = clock.now
+    last = max(committed, clock.now)
 
-    assert HINT["en"] not in _banner(git_repo, Clock(asked + BREAK), capsys)
-    # The commit is a month younger than the Consult turn, so only the turn
-    # can be what counts here.
-    assert HINT["en"] in _banner(git_repo, Clock(asked + BREAK + 1), capsys)
+    assert SUGGESTION["en"] not in _banner(git_repo, Clock(last + BREAK), capsys)
+    assert SUGGESTION["en"] in _banner(git_repo, Clock(last + BREAK + 1), capsys)
+
+
+def test_a_refused_fourth_tip_still_counts_as_a_turn(git_repo, capsys):
+    _local_tracker(git_repo)
+    clock = Clock(_commit_time(git_repo))
+    nav = _navigator(git_repo, make_llm_runner(["One.", "Two.", "Three."]), clock)
+    nav.handle_input(f"t {TICKET}")
+    for _ in range(3):
+        nav.handle_input("?")
+    clock.now += 30 * DAY
+
+    nav.handle_input("?")
+
+    assert SUGGESTION["en"] not in _banner(git_repo, Clock(clock.now + BREAK), capsys)
 
 
 def test_a_consults_file_without_a_turn_time_still_loads(git_repo, capsys):
@@ -209,10 +223,10 @@ def test_a_consults_file_without_a_turn_time_still_loads(git_repo, capsys):
     banner = _banner(git_repo, Clock(_commit_time(git_repo)), capsys)
 
     assert "Consult continues at Tip 2/3" in banner
-    assert HINT["en"] not in banner
+    assert SUGGESTION["en"] not in banner
 
 
-def test_a_repo_without_commits_gets_no_hint(tmp_path, capsys):
+def test_a_repo_without_commits_gets_no_suggestion(tmp_path, capsys):
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
 
-    assert HINT["en"] not in _banner(tmp_path, Clock(10**10), capsys)
+    assert SUGGESTION["en"] not in _banner(tmp_path, Clock(10**10), capsys)

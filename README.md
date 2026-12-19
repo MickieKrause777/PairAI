@@ -76,9 +76,9 @@ asked:
   concrete goal, why it is next (including why a test currently fails) and
   where to look (`file:line`, test name). Never how to build it.
 - **`? where was I?`** is for coming back after a break: the Ticket in a
-  sentence, your recent commits, the open Findings and the next goal. When
-  the Ticket's Consult or the last commit is more than 14 days old, the
-  startup banner suggests it.
+  sentence, your recent commits, the open Findings and the next goal. After
+  14 days without a commit or a turn in the Ticket's Consult, the startup
+  banner suggests it.
 - **Existing code** ("how does a command get from `main` to `run`?") gets
   the flow explained, quoting existing lines with `file:line`.
 - **A concept** ("explain dependency injection") gets a short explanation

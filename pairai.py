@@ -214,7 +214,8 @@ When the Driver is stuck you give a Tip. Tips come in three levels,
 each more concrete than the one before:
 - Level 1: one concrete spot (file:line, test name or error message)
   plus one question about it. Name no concept, technique, data structure
-  or complexity yet, and don't say what is wrong there.
+  or complexity yet, and don't say what is wrong there (when a reply to a
+  Finding misses a part, naming that part is fine).
 - Level 2: name the concept, technique, data structure or target
   complexity that unlocks the problem and explain it in two or three
   sentences.
@@ -406,7 +407,8 @@ Stufen, jede konkreter als die vorige:
 - Stufe 1: eine konkrete Stelle (datei:zeile, Testname oder
   Fehlermeldung) und dazu eine Frage. Nenne noch kein Konzept, keine
   Technik, keine Datenstruktur und keine Komplexitaet, und sag nicht, was
-  dort falsch ist.
+  dort falsch ist (verfehlt eine Antwort auf ein Finding einen Teil, darfst
+  du diesen Teil benennen).
 - Stufe 2: das Konzept, die Technik, die Datenstruktur oder die
   Zielkomplexitaet beim Namen nennen, die das Problem aufschliesst, und
   in zwei oder drei Saetzen erklaeren.
@@ -968,7 +970,7 @@ class Consult:
     ticket: list = field(default_factory=list)  # the Ticket parts it saw last
     known: str = ""  # the known-topics line it saw last
     commits: str = ""  # the recent commit subjects it saw last
-    at: float = 0  # when the Driver last had a turn
+    last_turn: float = 0  # when the Driver last had a turn
 
 
 class Consults:
@@ -989,7 +991,7 @@ class Consults:
                     level=int(e["level"]),
                     topics=[str(t) for t in e.get("topics", [])],
                     findings=[str(f) for f in e.get("findings", [])],
-                    at=float(e.get("at", 0)),
+                    last_turn=float(e.get("last_turn", 0)),
                 )
                 for ticket, e in raw.items()
             }
@@ -1005,7 +1007,7 @@ class Consults:
                 "level": c.level,
                 "topics": c.topics,
                 "findings": c.findings,
-                "at": c.at,
+                "last_turn": c.last_turn,
             }
             for ticket, c in self.items.items()
             if ticket is not None
@@ -1164,15 +1166,14 @@ class Navigator:
         )
         return out.strip() if code == 0 else ""
 
-    def _long_break(self, consult):
-        """Has the Ticket's `consult`, or the repo's history, been quiet for
-        more than LONG_BREAK_DAYS?"""
+    def _after_long_break(self, consult):
+        """Has it been more than LONG_BREAK_DAYS since both the newest commit
+        and the last turn of the Ticket's `consult`?"""
         code, out, _ = run(["git", "log", "-1", "--format=%ct"], cwd=self.root)
-        times = [int(out) if code == 0 and out.strip() else 0]
+        last = int(out) if code == 0 and out.strip() else 0
         if consult:
-            times.append(consult.at)
-        cutoff = self.clock() - LONG_BREAK_DAYS * 24 * 60 * 60
-        return any(0 < t < cutoff for t in times)
+            last = max(last, consult.last_turn)
+        return 0 < last < self.clock() - LONG_BREAK_DAYS * 24 * 60 * 60
 
     def _looks_ai_generated(self, changed):
         if not self.diff_sizes:
@@ -1326,7 +1327,7 @@ class Navigator:
                 tip = msg["tip"].format(n=stored.level, max=MAX_TIP_LEVEL)
                 at = msg["consult_at"].format(tip=tip)
             print(f"  {msg['consult_continues'].format(at=at)}")
-        if self._long_break(stored):
+        if self._after_long_break(stored):
             print(f"  {msg['long_break']}")
         print(f"  {msg['controls']}{C['off']}\n")
         resume_input_colour()
@@ -1547,6 +1548,8 @@ class Navigator:
         if question is None:
             if level >= MAX_TIP_LEVEL:
                 self._mark_spoken(CONSULT)  # the approach it asks for goes here
+                current.last_turn = self.clock()
+                self.consults.put(self.ticket, current)
                 self._print(self.msg["no_more_tips"], tag=self.msg["tag_consult"])
                 return
             level += 1
@@ -1640,7 +1643,7 @@ class Navigator:
             self._record_finding(TOPIC + topic, topic)
         current.level, current.diff, current.ticket = level, diff, ticket
         current.findings = [e.sent_as for e in unresolved]
-        current.commits, current.at = commits, self.clock()
+        current.commits, current.last_turn = commits, self.clock()
         # Read after this answer's topic is counted, so the topic the
         # session just named itself is no news to it on the next turn.
         current.known = self._known_topics()
