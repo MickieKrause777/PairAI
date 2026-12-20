@@ -48,3 +48,29 @@ def test_a_review_gets_touched_files_with_line_numbers(git_repo, line):
     nav.handle_input(line)
 
     assert "1: def foo():\n2:     x = 2\n3:     return x" in llm.inputs[0]
+
+
+FLAGGED_PARTS = {
+    "en": [
+        "Ask about the largest block of new code",
+        "This is no review: report no bug, gap or mismatch",
+        "The line is the question alone",
+        "never join a second one to it",
+        "[severity] file:line — your question (one sentence)",
+    ],
+    "de": [
+        "Frag nach dem groessten Block neuen Codes",
+        "Das ist kein Review: Melde keinen Fehler, keine Luecke und keine Abweichung",
+        "Die Zeile ist nur die Frage",
+        "haeng nie eine zweite an",
+        "[schweregrad] datei:zeile — deine Frage (ein Satz)",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "lang, part",
+    [(lang, part) for lang, parts in FLAGGED_PARTS.items() for part in parts],
+)
+def test_the_understanding_check_prompt_probes_and_does_not_review(lang, part):
+    assert part in " ".join(pairai.SYSTEM_PROMPTS[lang]["flagged"].split())
