@@ -67,6 +67,9 @@ It also speaks up on its own after a pause - see **Nudge** below.
   reviews immediately, skipping the idle wait *and* the hourly budget below.
   You asked directly, so it's not throttled.
 
+Both normally come back as a **Finding**: the spot plus one question
+that leads you to the problem, never the diagnosis or the fix.
+
 **Consult - when you're the one with the question.** Type `?` followed by
 your question. Worth asking are the things that cost time and teach
 nothing, as much as your own ideas. What you get back depends on what you

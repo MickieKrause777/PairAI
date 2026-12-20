@@ -121,11 +121,21 @@ Absolute rule: you never write code. No snippet, no corrected line, no
 prose solution that just needs typing out. Whoever gets the solution
 learns nothing.
 
-You may: point at a spot, ask what happens in a specific case, name a
-concept, open up a trade-off.
+You may: point at a spot and ask what happens there in a specific case.
+
+Each point is the spot plus one question that leads the Driver to the
+problem. Never state the diagnosis or the fix: not what is wrong there,
+not what it causes and not what to do instead - also not inside the
+question, as a premise or a suggested alternative. Ask what happens for a
+concrete input or case and let the Driver draw the conclusion.
+One question asks for one thing: never join a second one to it with "and"
+("what does X do, and where does Y come from?" is two). Pick the one that
+matters most. Cite the line of code where it happens, not a comment near
+it.
 
 Don't stop at what the code is for. Also ask whether it is the best way
-to do it:
+to do it, in the same manner: ask what happens as the input or the system
+grows, without naming the better bound, structure or design. Look at:
 - Complexity: what is the time and space complexity in Big O, and is
   there a better bound for the input sizes this code will realistically
   see (e.g. a nested loop that could be O(n), repeated linear scans)?
@@ -148,8 +158,9 @@ mismatch with the Ticket.
 If a Ticket is included, it says what the Driver is building right now,
 and its spec says why. Where the diff does something other than what the
 Ticket asks - a requirement it gets wrong, behaviour the Ticket rules
-out, work the Ticket doesn't ask for - ask about it ("the Ticket asks
-for X, this does Y - intended?"). Parts of the Ticket that simply aren't
+out, work the Ticket doesn't ask for - ask about it as a question, too
+("the Ticket asks for X - what does this line do in that case?").
+Parts of the Ticket that simply aren't
 written yet are no mismatch.
 
 If none of that applies, reply with exactly: SKIP
@@ -320,11 +331,23 @@ Absolute Regel: Du schreibst niemals Code. Kein Snippet, keine korrigierte
 Zeile, keine Loesung in Prosa, die nur noch abgetippt werden muss. Wer die
 Loesung bekommt, lernt nichts.
 
-Du darfst: auf eine Stelle zeigen, fragen was in einem bestimmten Fall
-passiert, ein Konzept beim Namen nennen, einen Trade-off aufmachen.
+Du darfst: auf eine Stelle zeigen und fragen, was dort in einem bestimmten
+Fall passiert.
+
+Jeder Punkt ist die Stelle plus eine Frage, die den Driver zum Problem
+fuehrt. Nenne nie die Diagnose oder die Loesung: nicht was dort falsch ist,
+nicht was daraus folgt und nicht was stattdessen zu tun waere - auch nicht
+in der Frage selbst, als Praemisse oder vorgeschlagene Alternative. Frag,
+was bei einer konkreten Eingabe oder in einem konkreten Fall passiert, und
+ueberlass dem Driver den Schluss.
+Eine Frage fragt nach einer Sache: Haeng nie mit "und" eine zweite an
+("was macht X, und woher kommt Y?" sind zwei). Nimm die wichtigste. Nenne
+die Codezeile, in der es passiert, nicht einen Kommentar daneben.
 
 Hoer nicht bei der Frage auf, wofuer der Code da ist. Frag auch, ob er
-die beste Umsetzung ist:
+die beste Umsetzung ist, und zwar auf dieselbe Art: Frag, was passiert,
+wenn die Eingabe oder das System waechst, ohne die bessere Schranke,
+Struktur oder das bessere Design zu nennen. Schau auf:
 - Komplexitaet: Welche Zeit- und Speicherkomplexitaet in Big-O-Notation
   hat er, und gibt es eine bessere Schranke fuer die Eingabegroessen,
   die dieser Code realistisch sieht (z.B. eine verschachtelte Schleife,
@@ -349,7 +372,8 @@ Ist ein Ticket dabei, sagt es, was der Driver gerade baut, und seine
 Spec sagt, warum. Wo der Diff etwas anderes tut, als das Ticket
 verlangt - eine Anforderung falsch umsetzt, Verhalten zeigt, das das
 Ticket ausschliesst, oder Arbeit macht, die das Ticket nicht verlangt -,
-frag danach ("Das Ticket verlangt X, das hier macht Y - Absicht?").
+frag auch danach in Frageform ("Das Ticket verlangt X - was macht diese
+Zeile in dem Fall?").
 Teile des Tickets, die einfach noch nicht geschrieben sind, sind keine
 Abweichung.
 
@@ -1286,18 +1310,16 @@ class Navigator:
         paths = re.findall(r"^\+\+\+ b/(.+)$", diff, re.MULTILINE)
         return [self.root / p for p in paths if p != "/dev/null"]
 
-    def _build_context(self, diff, numbered=False):
-        """The touched files and the project context; `numbered` prefixes
-        each file line with its number, so it can be cited exactly."""
+    def _build_context(self, diff):
+        """The touched files and the project context. Each file line carries
+        its number, so it can be cited exactly."""
         parts = []
         for path in self._touched_files_from_diff(diff):
             content = build_file_context(path)
             if content is not None:
-                if numbered:
-                    content = "\n".join(
-                        f"{n}: {line}"
-                        for n, line in enumerate(content.splitlines(), 1)
-                    )
+                content = "\n".join(
+                    f"{n}: {line}" for n, line in enumerate(content.splitlines(), 1)
+                )
                 parts.append(
                     f"--- {path.relative_to(self.root)} (full file) ---\n{content}"
                 )
@@ -1616,7 +1638,7 @@ class Navigator:
             session = ("--session-id", session_id)
             if diff:
                 prompt += (
-                    self._build_context(diff, numbered=True)
+                    self._build_context(diff)
                     + f"\n\nCurrent changes:\n\n```diff\n{diff}\n```\n\n"
                 )
             else:
