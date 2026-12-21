@@ -2,7 +2,7 @@
 """
 pairai - a Navigator that sits beside you while you code.
 
-You're the Driver. This tool never writes a line of code. It watches what
+You're the Driver. This tool never writes your code. It watches what
 you change and speaks up when there's something worth a question — not an
 answer.
 
@@ -11,6 +11,7 @@ answer.
     pairai . --fast                 # cheaper model
     pairai . --budget 10            # max. 10 LLM calls per hour
     pairai . --lang de              # German instead of English
+    pairai . --mode fast            # little time today (see below)
 
 While it's running:
     Enter        ask the Navigator to review right now
@@ -24,6 +25,12 @@ While it's running:
     #            list the open Findings
     #n text      answer Finding n ('#n -' sets it aside)
     other text   answer the newest Finding if it spoke last, else the Consult
+    m            switch between the learn and fast Mode
+
+Modes: `learn` (every start) keeps all the struggle on the craft. `fast` has no
+passive Nudges, lets Findings name the problem, starts Tips at level 2 with
+short snippets, checks only 'a'-flagged changes and records nothing towards
+Weaknesses. The Driver still types all the code in both.
 
 Token-saving measures (in this order):
   1. Local linters first  — catch the mechanical stuff for free
@@ -73,6 +80,8 @@ WEAKNESS_PROMOTE_THRESHOLD = 3  # ...gets treated as a Flagged (likely AI) chang
 CONSULT_TOOLS = "Read,Grep,Glob"  # read-only; see docs/adr/0002
 CONSULT = "consult"  # the Consult's key among the open conversations
 MAX_TIP_LEVEL = 3  # one more step would be the solution
+MODES = ("learn", "fast")  # how strict the Navigator is; every start is learn
+FAST_FIRST_TIP = 2  # in fast there is no level 1
 # Consult topics share history.json with Findings under this key prefix;
 # Finding keys are letters only, so the two never collide.
 TOPIC = "topic:"
@@ -604,6 +613,56 @@ ausgeblendete Zeile zaehlt zum Satzlimit.""",
     },
 }
 
+# Appended to a system prompt in `fast` only, so the `learn` prompts stay as
+# they are. A flagged change asks its question in both Modes.
+FAST_SECTIONS = {
+    "en": {
+        "default": """Mode: fast
+The Driver has little time today. This section overrides the rules above
+where they differ. Each point names the problem directly: what is wrong at
+that spot and what it causes, in one sentence, no question needed. Still
+no code and no complete fix: how to change it stays the Driver's part.
+In the format, the problem takes the place of the question.""",
+        "consult": """Mode: fast
+The Driver has little time today, but still types all the code. This
+section overrides the rules above where they differ.
+- Orientation may give the next two or three steps, in order. Still not
+  how to build them.
+- There is no level 1: Tips are level 2 or level 3.
+- A level 2 Tip may add a small generic example of the concept, as a code
+  block that uses nothing from the Driver's project.
+- A level 3 Tip may show what to change at the one concrete spot, as a
+  code block of at most 10 lines for the Driver to type and adapt.
+- No code block is ever longer than 10 lines. Never write a whole
+  function, a whole file or the complete solution of the Ticket, also not
+  spread over several answers. No other kind of answer contains new code.""",
+    },
+    "de": {
+        "default": """Mode: fast
+Der Driver hat heute wenig Zeit. Dieser Abschnitt geht den Regeln oben
+vor, wo sie sich widersprechen. Jeder Punkt benennt das Problem direkt:
+was an der Stelle falsch ist und was daraus folgt, in einem Satz, ohne
+dass eine Frage noetig ist. Weiterhin kein Code und keine vollstaendige
+Loesung: Wie man es aendert, bleibt Sache des Drivers.
+Im Format steht das Problem an der Stelle der Frage.""",
+        "consult": """Mode: fast
+Der Driver hat heute wenig Zeit, tippt aber weiterhin allen Code selbst.
+Dieser Abschnitt geht den Regeln oben vor, wo sie sich widersprechen.
+- Orientierung darf die naechsten zwei oder drei Schritte in ihrer
+  Reihenfolge nennen. Weiterhin nicht, wie man sie baut.
+- Es gibt keine Stufe 1: Tipps sind Stufe 2 oder Stufe 3.
+- Ein Tipp der Stufe 2 darf ein kleines allgemeines Beispiel zum Konzept
+  ergaenzen, als Codeblock, der nichts aus dem Projekt des Drivers nutzt.
+- Ein Tipp der Stufe 3 darf zeigen, was an der einen konkreten Stelle zu
+  aendern ist, als Codeblock von hoechstens 10 Zeilen, den der Driver
+  abtippt und anpasst.
+- Kein Codeblock ist je laenger als 10 Zeilen. Schreib nie eine ganze
+  Funktion, eine ganze Datei oder die komplette Loesung des Tickets, auch
+  nicht auf mehrere Antworten verteilt. Keine andere Art von Antwort
+  enthaelt neuen Code.""",
+    },
+}
+
 MSG = {
     "en": {
         "no_git": "Not a git repo — the Navigator needs diffs.",
@@ -614,7 +673,7 @@ MSG = {
         "AI-assisted and ask\n  '? question' = consult · '?' = I'm stuck · "
         "'?!' = fresh consult · 't' = ticket\n  '#' = open Findings · "
         "'#n text' = answer Finding n · '#n -' = set it aside · other text = "
-        "reply · Ctrl-C to quit",
+        "reply · 'm' = learn/fast · Ctrl-C to quit",
         "info": "speaks up after {idle}s of pause · max {budget} calls/hour"
         " · model: {model}",
         "watching_for": "watching for: {items}",
@@ -639,6 +698,11 @@ MSG = {
         "finding_set_aside": "(Finding #{n} set aside)",
         "no_such_finding": "(no open Finding #{n} - '#' lists them)",
         "no_open_findings": "(no open Findings)",
+        "mode": {
+            "learn": "(mode: learn - the struggle on the craft is yours)",
+            "fast": "(mode: fast - no Nudges, direct Findings, Tips from "
+            "level 2 with short snippets, nothing counts towards Weaknesses)",
+        },
         "consult_reset": "(next question starts a new Consult)",
         "consult_continues": "(Consult continues{at} - '?!' starts a fresh one)",
         "consult_at": " at {tip}",
@@ -670,8 +734,8 @@ MSG = {
         "KI-unterstuetzt markieren und fragen\n  '? Frage' = Consult · "
         "'?' = ich stecke fest · '?!' = neuer Consult · 't' = Ticket\n"
         "  '#' = offene Findings · '#n Text' = Finding n beantworten · "
-        "'#n -' = beiseitelegen · anderer Text = antworten · Strg-C zum "
-        "Beenden",
+        "'#n -' = beiseitelegen · anderer Text = antworten · 'm' = "
+        "learn/fast · Strg-C zum Beenden",
         "info": "meldet sich nach {idle}s Pause · max. {budget} Calls/Stunde"
         " · Modell: {model}",
         "watching_for": "achtet auf: {items}",
@@ -696,6 +760,11 @@ MSG = {
         "finding_set_aside": "(Finding #{n} beiseitegelegt)",
         "no_such_finding": "(kein offenes Finding #{n} - '#' listet sie auf)",
         "no_open_findings": "(keine offenen Findings)",
+        "mode": {
+            "learn": "(Modus: learn - das Knobeln am Handwerk bleibt deins)",
+            "fast": "(Modus: fast - keine Nudges, direkte Findings, Tipps ab "
+            "Stufe 2 mit kurzen Snippets, nichts zaehlt als Weakness)",
+        },
         "consult_reset": "(die naechste Frage startet einen neuen Consult)",
         "consult_continues": "(Consult geht weiter{at} - '?!' startet einen neuen)",
         "consult_at": " bei {tip}",
@@ -1160,7 +1229,11 @@ class Navigator:
         llm_runner=None,
         gh_runner=None,
         clock=time.time,
+        mode="learn",
     ):
+        if mode not in MODES:
+            raise ValueError(f"unknown mode: {mode}")
+        self.mode = mode  # for this run only, never persisted
         self.root = Path(root).resolve()
         self.model = model
         self.budget = Budget(budget)
@@ -1230,6 +1303,24 @@ class Navigator:
         path = self.root / ".review" / "history.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(self.history, indent=2), encoding="utf-8")
+
+    @property
+    def fast(self):
+        return self.mode == "fast"
+
+    def toggle_mode(self):
+        """'m' switches between `learn` and `fast`."""
+        self.mode = "learn" if self.fast else "fast"
+        self._notice(self.msg["mode"][self.mode])
+        # Changes `fast` sat on get their Nudge at the next pause.
+        with self._lock:
+            if not self.fast and self.pending:
+                self._start_timer(self.idle_seconds)
+
+    def _system_prompt(self, kind):
+        prompt = SYSTEM_PROMPTS[self.lang][kind]
+        section = FAST_SECTIONS[self.lang].get(kind) if self.fast else None
+        return f"{prompt}\n\n{section}" if section else prompt
 
     def _record_finding(self, key, text):
         """Track a Finding across sessions; promote it to a Weakness once
@@ -1362,9 +1453,9 @@ class Navigator:
             )
         if extra_context:
             ctx += "\n" + extra_context + "\n"
-        prompt = f"{ctx}\nCurrent changes:\n\n```diff\n{diff}\n```"
+        prompt = f"Mode: {self.mode}\n{ctx}\nCurrent changes:\n\n```diff\n{diff}\n```"
 
-        system_prompt = SYSTEM_PROMPTS[self.lang]["flagged" if flagged else "default"]
+        system_prompt = self._system_prompt("flagged" if flagged else "default")
         code, out, err = self._call_claude(prompt, system_prompt)
         if code != 0:
             detail = failure_detail(code, out, err)
@@ -1386,7 +1477,7 @@ class Navigator:
                     f"{n}: {line}" for n, line in enumerate(content.splitlines(), 1)
                 )
                 parts.append(
-                    f"--- {path.relative_to(self.root)} (full file) ---\n{content}"
+                    f"--- {path.relative_to(self.root).as_posix()} (full file) ---\n{content}"
                 )
         project = build_project_context(self.root)
         if project:
@@ -1402,11 +1493,19 @@ class Navigator:
     def _print(self, text, tag=None):
         stamp = time.strftime("%H:%M")
         tag = tag or self.msg["tag_navigator"]
+        if self.fast:
+            tag += " · fast"
         print(
             f"\n{C['grey']}{stamp} · {tag} · "
             f"{self.msg['calls_left'].format(n=self.budget.left())}{C['off']}"
         )
+        fenced = False  # inside a code block, indentation is part of the code
         for line in text.splitlines():
+            if line.strip().startswith("```"):
+                fenced = not fenced
+            elif fenced:
+                print(f"  {C['cyan']}{line.rstrip()}{C['off']}")
+                continue
             line = line.strip()
             if not line:
                 continue
@@ -1431,6 +1530,8 @@ class Navigator:
         print(f"{C['bold']}{msg['running']}{C['off']} — {msg['your_keyboard']}")
         print(f"{C['grey']}  {self.root}")
         print(f"  {info}")
+        if self.fast:
+            print(f"  {msg['mode'][self.mode]}")
         if self.weaknesses:
             print(f"  {msg['watching_for'].format(items=', '.join(self.weaknesses))}")
         if self.open_checks.open_count():
@@ -1509,6 +1610,8 @@ class Navigator:
     def review(self, manual=False, flagged=False):
         """Review the current changes: a passive Nudge, which waits while a
         Consult is active, or with `manual` an Ask."""
+        if not manual and self.fast:
+            return  # what's pending waits for Enter or a switch to `learn`
         seconds_left = self._consult_seconds_left()
         if not manual and self.pending and seconds_left:
             self._hold_nudge(seconds_left)
@@ -1538,15 +1641,16 @@ class Navigator:
         if changed < MIN_CHANGED_LINES and not manual:
             return
 
-        # Dedupe — never send the same state twice
-        h = hashlib.sha256(diff.encode()).hexdigest()[:16]
+        # Dedupe - never send the same state twice. The other Mode answers
+        # differently, so the same diff is a new state there.
+        h = hashlib.sha256(f"{self.mode}\n{diff}".encode()).hexdigest()[:16]
         if h in self.seen:
             if manual:
                 self._notice(self.msg["already_reviewed"])
             return
         self.seen.add(h)
 
-        is_flagged = flagged or self._looks_ai_generated(changed)
+        is_flagged = flagged or (not self.fast and self._looks_ai_generated(changed))
         self.diff_sizes.append(changed)
 
         if not manual:
@@ -1566,14 +1670,15 @@ class Navigator:
             return
 
         seconds_left = self._consult_seconds_left()
-        if not manual and seconds_left:
-            # The Driver turned to the Consult while this Nudge was running:
-            # drop its Findings and review the same changes again later.
+        if not manual and (self.fast or seconds_left):
+            # The Driver turned to the Consult or to `fast` while this Nudge
+            # was running: drop its Findings and review the changes later.
             self.seen.discard(h)
             self.diff_sizes.pop()
             with self._lock:
                 self.pending.update(files)
-                self._hold_nudge(seconds_left)
+                if not self.fast:
+                    self._hold_nudge(seconds_left)
             return
 
         # never repeat an already-raised finding
@@ -1582,7 +1687,8 @@ class Navigator:
             key = re.sub(r"[^a-z]", "", line.lower())[:60]
             if key and key not in self.raised:
                 self.raised.add(key)
-                self._record_finding(key, line)
+                if not self.fast:
+                    self._record_finding(key, line)
                 entry = self.open_checks.add(key, line, is_flagged)
                 fresh.append(entry.label)
                 self._mark_spoken(entry.uid)
@@ -1668,6 +1774,8 @@ class Navigator:
         they changed, and Findings raised or closed since the last turn."""
         current = self.consults.get(self.ticket)
         level = current.level if current else 0
+        # In `fast` there is no level 1.
+        floor = FAST_FIRST_TIP if self.fast else 1
         if question is None:
             if level >= MAX_TIP_LEVEL:
                 self._mark_spoken(CONSULT)  # the approach it asks for goes here
@@ -1675,12 +1783,12 @@ class Navigator:
                 self.consults.put(self.ticket, current)
                 self._print(self.msg["no_more_tips"], tag=self.msg["tag_consult"])
                 return
-            level += 1
+            level = max(level + 1, floor)
             message = f"The Driver is stuck. Give a level {level} Tip.\n"
             tip = self.msg["tip"].format(n=level, max=MAX_TIP_LEVEL)
             tag = f"{self.msg['tag_consult']} · {tip}"
         else:
-            message = f"Current Tip level: {max(level, 1)}."
+            message = f"Current Tip level: {max(level, floor)}."
             if level >= MAX_TIP_LEVEL:
                 message += " There is no further level."
             message += "\n"
@@ -1694,8 +1802,8 @@ class Navigator:
             tag = self.msg["tag_consult"]
             if finding:
                 tag += f" · re #{finding.number}"
-        system_prompt = SYSTEM_PROMPTS[self.lang]["consult"]
-        prompt = ""
+        system_prompt = self._system_prompt("consult")
+        prompt = f"Mode: {self.mode}\n"
         diff = self._diff()
         if current:
             session_id = current.session
@@ -1764,11 +1872,11 @@ class Navigator:
         asked_for_more = question is not None and hidden.get("escalated") == "yes"
         if asked_for_more and level < MAX_TIP_LEVEL:
             # The model answered one above the level the message named.
-            level = max(level, 1) + 1
+            level = min(max(level, floor) + 1, MAX_TIP_LEVEL)
             tag += f" · {self.msg['tip'].format(n=level, max=MAX_TIP_LEVEL)}"
         topic = hidden.get("topic")
         current = current or Consult(session=session_id)
-        if topic and topic not in current.topics:
+        if topic and topic not in current.topics and not self.fast:
             # One long Consult on a topic is one data point, not several.
             current.topics.append(topic)
             self._record_finding(TOPIC + topic, topic)
@@ -2034,7 +2142,8 @@ class Navigator:
         return spoke is None or spoke < max(self._spoke.values())
 
     def handle_input(self, text):
-        """Route one line typed at the prompt: 'a' always flags-and-asks
+        """Route one line typed at the prompt: 'm' toggles the Mode;
+        'a' always flags-and-asks
         (the documented shortcut, never swallowed as a reply even when a
         check is open); '? <text>' is a Consult, '?' alone asks for the
         next Tip and '?!' starts a fresh one; 't ...' manages the active
@@ -2048,6 +2157,8 @@ class Navigator:
             self.finding_command(number, (numbered[2] or "").strip())
         elif text.lower() == "a":
             self.ask(mark_ai=True)
+        elif text.lower() == "m":
+            self.toggle_mode()
         elif text == "t" or text.startswith("t "):
             self.ticket_command(text[1:].strip())
         elif text.startswith("?!"):
@@ -2083,7 +2194,17 @@ def main():
     ap = argparse.ArgumentParser(description="Navigator for pair programming")
     ap.add_argument("path", nargs="?", default=".")
     ap.add_argument("--model", default="sonnet")
-    ap.add_argument("--fast", action="store_true", help="cheaper model (haiku)")
+    ap.add_argument(
+        "--fast",
+        action="store_true",
+        help="cheaper model (haiku); unrelated to --mode fast",
+    )
+    ap.add_argument(
+        "--mode",
+        choices=MODES,
+        default="learn",
+        help="how strict the Navigator is ('m' toggles while running)",
+    )
     ap.add_argument(
         "--budget", type=int, default=DEFAULT_BUDGET, help="LLM calls per hour"
     )
@@ -2111,6 +2232,7 @@ def main():
         args.no_lint,
         args.lang,
         args.idle,
+        mode=args.mode,
     )
 
     obs = Observer()

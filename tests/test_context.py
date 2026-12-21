@@ -1,3 +1,5 @@
+import subprocess
+
 import pairai
 from tests.test_reply import make_llm_runner
 
@@ -36,8 +38,8 @@ def test_context_reaches_the_prompt_and_caps_large_files(git_repo):
 
 
 def test_prompt_goes_over_stdin_not_argv(git_repo):
-    # The prompt starts with "--- <file> (full file) ---" whenever file
-    # context is included; as an argv entry the claude CLI rejected it as
+    # The prompt carries "--- <file> (full file) ---" whenever file
+    # context is included; as an argv entry the claude CLI rejected one as
     # an unknown option, so every review failed.
     (git_repo / "foo.py").write_text(
         "def foo():\n    return 1 if True else 2\n", encoding="utf-8"
@@ -46,5 +48,18 @@ def test_prompt_goes_over_stdin_not_argv(git_repo):
     nav = pairai.Navigator(git_repo, "sonnet", 15, True, "en", 8, llm_runner=llm)
     nav.review(manual=True)
 
-    assert llm.inputs[0].lstrip().startswith("--- foo.py (full file) ---")
+    assert "--- foo.py (full file) ---" in llm.inputs[0]
     assert not any("(full file)" in arg for arg in llm.calls[0])
+
+
+def test_file_context_names_files_with_forward_slashes(git_repo):
+    # The model copies the path into its Finding; a Windows one would not
+    # match the diff's and breaks the `file:line` form.
+    (git_repo / "pkg").mkdir()
+    (git_repo / "pkg" / "bar.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "pkg/bar.py"], cwd=git_repo, check=True)
+    llm = make_llm_runner(["SKIP"])
+    nav = pairai.Navigator(git_repo, "sonnet", 15, True, "en", 8, llm_runner=llm)
+    nav.review(manual=True)
+
+    assert "--- pkg/bar.py (full file) ---" in llm.inputs[0]

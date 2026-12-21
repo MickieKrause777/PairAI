@@ -18,7 +18,7 @@ The human at the keyboard. Writes all the code; the one the session exists to he
 _Avoid_: User, developer (when "Driver" is meant specifically - use "Driver" whenever the role in the pairing session, not just "someone using the software," is meant)
 
 **Navigator**:
-The AI role that watches the Driver's changes and raises questions, but never writes code itself.
+The AI role that watches the Driver's changes and raises questions, but never writes the Driver's code; only in the `fast` Mode does it show short snippets.
 _Avoid_: Assistant, bot, reviewer, copilot
 
 **Finding**:
@@ -61,7 +61,7 @@ A Finding pattern that has recurred across multiple sessions, or a topic the Dri
 _Avoid_: issue, bad habit
 
 **Flagged change**:
-A diff the Navigator treats as likely AI-authored - either by size heuristic or the Driver marking it explicitly - which gets an Understanding Check instead of an ordinary review.
+A diff the Navigator treats as likely AI-authored - either by size heuristic (not in the `fast` Mode) or the Driver marking it explicitly - which gets an Understanding Check instead of an ordinary review.
 
 **Understanding Check**:
 A question that tests whether the Driver can explain a Flagged change, rather than reviewing it for correctness. Whether a reply resolves it is judged on content with the code in view, not on wording. It stays open until it is resolved or the Driver sets it aside.
