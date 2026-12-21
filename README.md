@@ -50,6 +50,7 @@ While it's running:
 | `#2 <text>` + `Enter` | answer Finding 2 (`#2` alone shows it) |
 | `#2 -` + `Enter` | set Finding 2 aside |
 | any other text + `Enter` | answer the newest open Finding if it spoke last, else the Consult - see below |
+| `m` + `Enter` | switch between the `learn` and `fast` **Mode** - see **Modes** below |
 | `Ctrl-C` | quit |
 
 It also speaks up on its own after a pause - see **Nudge** below.
@@ -223,6 +224,25 @@ Consult. With nothing open and no Consult, plain text just triggers
 an Ask, like `Enter`. `Enter` and `a` + `Enter` always review, whatever
 conversation is active.
 
+**Modes - for days with little time.** Every start is `learn`, which is
+everything described above and below. `fast` still has you type all the
+code, but gets you there quicker. Start with `--mode fast`, or type `m` to
+switch for the running session; nothing is saved. In `fast`:
+
+- there are no passive Nudges (`Enter` and `a` + `Enter` still review, and
+  changes made meanwhile get their Nudge once you switch back),
+- the local linters don't run on a pause either,
+- Findings name the problem, still without the complete fix,
+- "what next?" may give the next two or three steps, still not how,
+- `?` starts at level 2, so there are two Tips: level 2 may show a small
+  generic example, level 3 a snippet of up to about 10 lines for the
+  concrete spot - never a whole function, a whole file or the Ticket's
+  solution,
+- only `a`-flagged changes get an Understanding Check,
+- neither Findings nor Consult topics count towards Weaknesses.
+
+While `fast` is active, the header of every answer says so.
+
 **Before any LLM call, two free/local checks run first:**
 
 1. `ruff` / `mypy`, if installed - catches mechanical issues for nothing.
@@ -238,7 +258,9 @@ why this approach, what would break it. The point isn't to review the
 code's correctness, it's to check you actually understand code before it
 becomes yours.
 
-**The rule that never bends:** the Navigator never writes code. No
+**The rule that never bends:** the Navigator never writes your code. In
+`learn` that means no code at all; only `fast` allows the short snippets
+described under **Modes**, which you type yourself. In `learn`: no
 snippets, no corrected lines, no solution in prose that just needs typing
 out. It can point at a spot, ask what happens in a specific case, name a
 concept, or raise a trade-off - that's the ceiling. This isn't just a
@@ -268,7 +290,8 @@ pairai [path] [options]
 
   path              directory to watch (default: current directory)
   --model MODEL     Claude model to use (default: sonnet)
-  --fast            use a cheaper model (haiku)
+  --fast            use a cheaper model (haiku); unrelated to --mode fast
+  --mode MODE       learn (default) or fast
   --budget N        automatic Nudge calls per hour (default: 15)
   --idle SECONDS    pause before a passive Nudge fires (default: 8)
   --lang {en,de}    language for prompts and output (default: en)
