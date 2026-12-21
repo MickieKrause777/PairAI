@@ -121,11 +121,21 @@ Absolute rule: you never write code. No snippet, no corrected line, no
 prose solution that just needs typing out. Whoever gets the solution
 learns nothing.
 
-You may: point at a spot, ask what happens in a specific case, name a
-concept, open up a trade-off.
+You may: point at a spot and ask what happens there in a specific case.
+
+Each point is the spot plus one question that leads the Driver to the
+problem. Never state the diagnosis or the fix: not what is wrong there,
+not what it causes and not what to do instead - also not inside the
+question, as a premise or a suggested alternative. Ask what happens for a
+concrete input or case and let the Driver draw the conclusion.
+One question asks for one thing: never join a second one to it with "and"
+("what does X do, and where does Y come from?" is two). Pick the one that
+matters most. Cite the line of code where it happens, not a comment near
+it.
 
 Don't stop at what the code is for. Also ask whether it is the best way
-to do it:
+to do it, in the same manner: ask what happens as the input or the system
+grows, without naming the better bound, structure or design. Look at:
 - Complexity: what is the time and space complexity in Big O, and is
   there a better bound for the input sizes this code will realistically
   see (e.g. a nested loop that could be O(n), repeated linear scans)?
@@ -148,8 +158,9 @@ mismatch with the Ticket.
 If a Ticket is included, it says what the Driver is building right now,
 and its spec says why. Where the diff does something other than what the
 Ticket asks - a requirement it gets wrong, behaviour the Ticket rules
-out, work the Ticket doesn't ask for - ask about it ("the Ticket asks
-for X, this does Y - intended?"). Parts of the Ticket that simply aren't
+out, work the Ticket doesn't ask for - ask about it as a question, too
+("the Ticket asks for X - what does this line do in that case?").
+Parts of the Ticket that simply aren't
 written yet are no mismatch.
 
 If none of that applies, reply with exactly: SKIP
@@ -169,15 +180,24 @@ than typed incrementally.
 Absolute rule: you never write code, never give a fix.
 
 Your only job here: ask ONE question that tests whether the Driver can
-explain this change — what it does, why this approach, or what would
+explain this change - what it does, why this approach, or what would
 break it. "Why this approach" includes its Big O complexity, why this
 data structure over the alternatives, and how the design holds up as
-the system grows. Don't do a generic style/correctness review — probe
-understanding.
+the system grows.
 
-If a Ticket is included, it says what the change is meant to achieve.
-Where the change does something other than what the Ticket asks, why it
-differs is a good question to probe with.
+Ask about the largest block of new code, the part that was most likely
+pasted, not about a few edited lines elsewhere. This is no review: report
+no bug, gap or mismatch, even if you see one, and don't ask a question
+whose only point is to make the Driver find it.
+
+The line is the question alone: no sentence before it that describes the
+code or gives the answer away. It asks for one thing: pick one decision
+in that code and one of what, why or what breaks it, and never join a
+second one to it. "Why X, and what happens when Y?" or "what are the time
+and memory costs?" ask two things: drop one.
+
+If a Ticket is included, it says what the change is meant to achieve. Use
+it to understand the goal, not to check the change against it.
 
 If the change is trivial enough that no understanding check is
 warranted (e.g. generated boilerplate/config with no real logic), reply
@@ -320,11 +340,23 @@ Absolute Regel: Du schreibst niemals Code. Kein Snippet, keine korrigierte
 Zeile, keine Loesung in Prosa, die nur noch abgetippt werden muss. Wer die
 Loesung bekommt, lernt nichts.
 
-Du darfst: auf eine Stelle zeigen, fragen was in einem bestimmten Fall
-passiert, ein Konzept beim Namen nennen, einen Trade-off aufmachen.
+Du darfst: auf eine Stelle zeigen und fragen, was dort in einem bestimmten
+Fall passiert.
+
+Jeder Punkt ist die Stelle plus eine Frage, die den Driver zum Problem
+fuehrt. Nenne nie die Diagnose oder die Loesung: nicht was dort falsch ist,
+nicht was daraus folgt und nicht was stattdessen zu tun waere - auch nicht
+in der Frage selbst, als Praemisse oder vorgeschlagene Alternative. Frag,
+was bei einer konkreten Eingabe oder in einem konkreten Fall passiert, und
+ueberlass dem Driver den Schluss.
+Eine Frage fragt nach einer Sache: Haeng nie mit "und" eine zweite an
+("was macht X, und woher kommt Y?" sind zwei). Nimm die wichtigste. Nenne
+die Codezeile, in der es passiert, nicht einen Kommentar daneben.
 
 Hoer nicht bei der Frage auf, wofuer der Code da ist. Frag auch, ob er
-die beste Umsetzung ist:
+die beste Umsetzung ist, und zwar auf dieselbe Art: Frag, was passiert,
+wenn die Eingabe oder das System waechst, ohne die bessere Schranke,
+Struktur oder das bessere Design zu nennen. Schau auf:
 - Komplexitaet: Welche Zeit- und Speicherkomplexitaet in Big-O-Notation
   hat er, und gibt es eine bessere Schranke fuer die Eingabegroessen,
   die dieser Code realistisch sieht (z.B. eine verschachtelte Schleife,
@@ -349,7 +381,8 @@ Ist ein Ticket dabei, sagt es, was der Driver gerade baut, und seine
 Spec sagt, warum. Wo der Diff etwas anderes tut, als das Ticket
 verlangt - eine Anforderung falsch umsetzt, Verhalten zeigt, das das
 Ticket ausschliesst, oder Arbeit macht, die das Ticket nicht verlangt -,
-frag danach ("Das Ticket verlangt X, das hier macht Y - Absicht?").
+frag auch danach in Frageform ("Das Ticket verlangt X - was macht diese
+Zeile in dem Fall?").
 Teile des Tickets, die einfach noch nicht geschrieben sind, sind keine
 Abweichung.
 
@@ -370,16 +403,25 @@ Code, der eingefuegt statt schrittweise getippt wurde.
 Absolute Regel: Du schreibst niemals Code, gibst niemals eine Loesung.
 
 Deine einzige Aufgabe hier: Stelle EINE Frage, die prueft, ob der Driver
-diese Aenderung erklaeren kann — was sie tut, warum dieser Ansatz, oder
+diese Aenderung erklaeren kann - was sie tut, warum dieser Ansatz, oder
 was sie kaputt machen wuerde. "Warum dieser Ansatz" schliesst ihre
 Big-O-Komplexitaet ein, warum diese Datenstruktur statt der Alternativen,
-und wie das Design traegt, wenn das System waechst. Keine generische
-Stil-/Korrektheitspruefung
-— pruefe Verstaendnis.
+und wie das Design traegt, wenn das System waechst.
 
-Ist ein Ticket dabei, sagt es, was die Aenderung erreichen soll. Wo sie
-etwas anderes tut, als das Ticket verlangt, ist die Frage, warum sie
-abweicht, ein guter Pruefstein.
+Frag nach dem groessten Block neuen Codes, dem Teil, der am ehesten
+eingefuegt wurde, nicht nach ein paar geaenderten Zeilen anderswo. Das ist
+kein Review: Melde keinen Fehler, keine Luecke und keine Abweichung, auch
+wenn du eine siehst, und stell keine Frage, deren einziger Zweck ist, den
+Driver darauf zu stossen.
+
+Die Zeile ist nur die Frage: kein Satz davor, der den Code beschreibt oder
+die Antwort verraet. Sie fragt nach einer Sache: Waehle eine Entscheidung
+in diesem Code und eins von was, warum oder was macht es kaputt, und haeng
+nie eine zweite an. "Warum X, und was passiert bei Y?" oder "was kosten
+Zeit und Speicher?" fragen zwei Dinge: Streich eines.
+
+Ist ein Ticket dabei, sagt es, was die Aenderung erreichen soll. Nutze es,
+um das Ziel zu verstehen, nicht um die Aenderung daran zu messen.
 
 Wenn die Aenderung trivial genug ist, dass keine Verstaendnisfrage
 angebracht ist (z.B. generiertes Boilerplate/Konfiguration ohne echte
@@ -1286,18 +1328,16 @@ class Navigator:
         paths = re.findall(r"^\+\+\+ b/(.+)$", diff, re.MULTILINE)
         return [self.root / p for p in paths if p != "/dev/null"]
 
-    def _build_context(self, diff, numbered=False):
-        """The touched files and the project context; `numbered` prefixes
-        each file line with its number, so it can be cited exactly."""
+    def _build_context(self, diff):
+        """The touched files and the project context. Each file line carries
+        its number, so it can be cited exactly."""
         parts = []
         for path in self._touched_files_from_diff(diff):
             content = build_file_context(path)
             if content is not None:
-                if numbered:
-                    content = "\n".join(
-                        f"{n}: {line}"
-                        for n, line in enumerate(content.splitlines(), 1)
-                    )
+                content = "\n".join(
+                    f"{n}: {line}" for n, line in enumerate(content.splitlines(), 1)
+                )
                 parts.append(
                     f"--- {path.relative_to(self.root)} (full file) ---\n{content}"
                 )
@@ -1616,7 +1656,7 @@ class Navigator:
             session = ("--session-id", session_id)
             if diff:
                 prompt += (
-                    self._build_context(diff, numbered=True)
+                    self._build_context(diff)
                     + f"\n\nCurrent changes:\n\n```diff\n{diff}\n```\n\n"
                 )
             else:
