@@ -256,6 +256,19 @@ level: never more concrete, and never repeat a Tip you already gave.
 Don't label the level (PairAI shows it) and don't comment on how the
 Driver asked - just give the Tip.
 
+The one exception: the Driver asks for more help with the current
+problem ("give me more tips", "explain it in more detail", "I still
+don't get it"). Then answer one level above the one the message names. After the
+last visible sentence, directly above the topic line, add a line exactly
+"escalated" - never at the start of the answer. PairAI hides it and
+raises the level. A named concept to explain ("explain dependency
+injection") is not that (kind 5); "explain it in more detail" about the
+problem or your last Tip is. If such a message also proposes something
+("explain it more, **kwargs probably?"), escalate and also give a short
+verdict on the proposal, in one extra sentence before the Tip. At level 3
+there is no further level: add no "escalated", say so and ask the Driver
+to explain their approach (still with the verdict on a proposal).
+
 Decide what kind of message this is:
 1. "The Driver is stuck": give one Tip at the level the message names.
 2. Orientation ("what next?", "what should I think about now?", "and
@@ -278,7 +291,7 @@ Decide what kind of message this is:
    documentation pointer. Don't apply it to the Driver's code and don't
    say what to change there. This is no escalation: no Tip level applies.
    Asking to have the current problem or your last Tip explained further
-   is not this, but being stuck.
+   is not this, but asking for more help.
 6. A factual question about a language, library, API or tool: answer
    it directly and correctly, and point to the relevant documentation
    where that helps. Give the fact and nothing else - no Tip about the
@@ -305,8 +318,9 @@ Decide what kind of message this is:
    further about that point. If it is wrong or misses part of the point,
    say which part is missing and give one Tip at the current level the
    message names. If the Driver asks for help instead of answering
-   ("explain it in more detail", "give me more tips"), treat it as being
-   stuck and give one Tip at the current level. If the Driver asks about
+   ("help me", "no idea"), treat it as being stuck and give one Tip at the
+   current level; asking for more help escalates as above. If the Driver
+   asks about
    an idea of their own ("can't I just use X?"), open with a plain
    verdict - good fit or not, not just whether it would run - and state
    one concrete trade-off as a fact rather than as a question.
@@ -329,7 +343,7 @@ End every answer with one more line, exactly "topic: <slug>": the
 concept the Driver's message is about, as a short kebab-case name such
 as set-membership or base-case - the concept, not the Driver's code. If
 the message lists known topics, use the one that fits rather than a new
-name for the same thing. PairAI hides this line from the Driver. Neither
+name for the same thing. PairAI hides this line from the Driver. No
 hidden line counts towards the sentence limit.""",
     },
     "de": {
@@ -486,6 +500,21 @@ dieser Stufe: nie konkreter, und wiederhole keinen Tipp, den du schon
 gegeben hast. Nenne die Stufe nicht (PairAI zeigt sie an) und
 kommentiere nicht, wie der Driver gefragt hat - gib einfach den Tipp.
 
+Die eine Ausnahme: Der Driver bittet um mehr Hilfe beim aktuellen
+Problem ("gib mir mehr Tipps", "erklaer es genauer", "ich verstehe es
+immer noch nicht"). Dann antworte eine Stufe ueber der, die die Nachricht
+nennt. Setze nach dem letzten sichtbaren Satz, direkt ueber die
+topic-Zeile, eine Zeile genau "escalated" - nie an den Anfang der
+Antwort. PairAI blendet sie aus und erhoeht die Stufe. Ein benanntes Konzept zu
+erklaeren ("erklaer mir Dependency Injection") ist das nicht (Art 5);
+"erklaer es genauer" zum Problem oder zu deinem letzten Tipp ist es.
+Schlaegt so eine Nachricht zugleich etwas vor ("erklaer es naeher,
+**kwargs wahrscheinlich?"), eskaliere und gib zusaetzlich in einem Satz
+vor dem Tipp ein kurzes Urteil ueber den Vorschlag. Auf Stufe 3 gibt es
+keine weitere Stufe: Fuege kein "escalated" an, sag das und bitte den
+Driver, seinen Ansatz zu erklaeren (das Urteil ueber einen Vorschlag
+gibst du trotzdem).
+
 Entscheide, welche Art von Nachricht das ist:
 1. "The Driver is stuck": Gib einen Tipp auf der Stufe, die die
    Nachricht nennt.
@@ -512,7 +541,7 @@ Entscheide, welche Art von Nachricht das ist:
    des Drivers an und sag nicht, was dort zu aendern ist. Das ist keine
    Eskalation: Es gilt keine Tipp-Stufe. Will der Driver das aktuelle
    Problem oder deinen letzten Tipp genauer erklaert haben, ist es nicht
-   dieser Fall, sondern Feststecken.
+   dieser Fall, sondern eine Bitte um mehr Hilfe.
 6. Eine Sachfrage zu einer Sprache, Library, API oder einem Tool:
    Beantworte sie direkt und korrekt und verweise auf die passende
    Dokumentation, wo das hilft. Gib die Antwort und nichts weiter -
@@ -543,9 +572,10 @@ Entscheide, welche Art von Nachricht das ist:
    frag zu diesem Punkt nichts weiter. Ist sie falsch oder trifft nur
    einen Teil, sag, welcher Teil fehlt, und gib einen Tipp auf der
    aktuellen Stufe, die die Nachricht nennt. Bittet der Driver um Hilfe
-   statt zu antworten ("erklaer es genauer", "gib mir mehr Tipps"),
+   statt zu antworten ("hilf mir", "keine Ahnung"),
    behandle es, als ob er feststeckt, und gib einen Tipp auf der
-   aktuellen Stufe. Fragt der Driver nach einer eigenen Idee ("kann ich
+   aktuellen Stufe; eine Bitte um mehr Hilfe eskaliert wie oben. Fragt
+   der Driver nach einer eigenen Idee ("kann ich
    nicht einfach X nehmen?"), beginne mit einem klaren Urteil - passt
    gut oder nicht, nicht nur ob es laufen wuerde - und nenne einen
    konkreten Trade-off als Aussage statt als Frage.
@@ -569,8 +599,8 @@ Konzept, um das es in der Nachricht des Drivers geht, als kurzer
 englischer kebab-case-Name wie set-membership oder base-case - das
 Konzept, nicht der Code des Drivers. Nennt die Nachricht bekannte Topics
 ("Known topics"), nimm das passende statt eines neuen Namens fuer
-dasselbe. PairAI blendet diese Zeile fuer den Driver aus. Keine der
-beiden ausgeblendeten Zeilen zaehlt zum Satzlimit.""",
+dasselbe. PairAI blendet diese Zeile fuer den Driver aus. Keine
+ausgeblendete Zeile zaehlt zum Satzlimit.""",
     },
 }
 
@@ -860,18 +890,27 @@ def _issue_text(issue):
 # one of these labels is hidden; only its value has to have the right shape, so
 # an odd topic never costs the verdict above it. A longer line is a sentence
 # meant for the Driver.
-HIDDEN_LABEL = re.compile(r"[\W_]*(topic|resolved)[\W_]*:(.*)", re.IGNORECASE)
+# `escalated` is a word of its own, so it needs no colon.
+HIDDEN_LABEL = re.compile(
+    r"[\W_]*(?:(?P<labelled>topic|resolved)[\W_]*:"
+    r"|(?P<bare>escalated)(?![a-z0-9])[\W_]*(?::|$))"
+    r"(?P<value>.*)",
+    re.IGNORECASE,
+)
 HIDDEN_LINE_MAX = 60
 # A topic may come as a few separate words instead of the slug asked for.
 _SLUG = r"[a-z0-9]+(?:-+[a-z0-9]+)*"
 TOPIC_VALUE = re.compile(rf"[\W_]*({_SLUG}(?:[ _]+{_SLUG}){{0,3}})[\s*_`.]*")
 RESOLVED_VALUE = re.compile(r"[\W_]*(?:yes|ja|true)(?![a-z0-9]).*")
+NO_VALUE = re.compile(r"[\W_]*(?:no|nein|false)(?![a-z0-9]).*")
 
 
 def hidden_value(name, text):
     """What a hidden line says: the topic's slug, or "yes" or "no" for
-    `resolved`. None when a topic can't be read as a slug."""
+    `resolved` and `escalated`. None when a topic can't be read as a slug."""
     text = text.lower()
+    if name == "escalated":  # the bare word says yes
+        return "no" if NO_VALUE.fullmatch(text) else "yes"
     if name == "resolved":
         return "yes" if RESOLVED_VALUE.fullmatch(text) else "no"
     topic = TOPIC_VALUE.fullmatch(text)
@@ -881,15 +920,17 @@ def hidden_value(name, text):
 def split_hidden(answer):
     """A Consult answer without the hidden lines it closes with (in any
     order, stray markdown around them tolerated), and their values by name:
-    the `topic: <slug>` and the `resolved: yes|no` verdict on a Finding."""
+    the `topic: <slug>`, the `resolved: yes|no` verdict on a Finding and
+    `escalated`. A bare `escalated` is also taken from the first line, where
+    the model puts it now and then."""
     lines = answer.strip().splitlines()
     hidden = {}
     end = len(lines)  # where the visible part ends
     for i in range(len(lines) - 1, -1, -1):
         label = HIDDEN_LABEL.fullmatch(lines[i])
-        name = label.group(1).lower() if label else None
+        name = (label["labelled"] or label["bare"]).lower() if label else None
         if name and name not in hidden and len(lines[i]) <= HIDDEN_LINE_MAX:
-            hidden[name] = hidden_value(name, label.group(2))
+            hidden[name] = hidden_value(name, label["value"])
             end = i
         elif re.search(r"[^\W_]", lines[i]):
             break  # text: the visible part
@@ -903,7 +944,13 @@ def split_hidden(answer):
     ):
         fenced = fenced and not visible[-1].strip()
         visible.pop()
-    return "\n".join(visible).strip(), hidden
+    text = "\n".join(visible).strip()
+    first, _, rest = text.partition("\n")
+    label = HIDDEN_LABEL.fullmatch(first)
+    if label and label["bare"] and not label["value"]:
+        hidden["escalated"] = "yes"
+        text = rest.strip()
+    return text, hidden
 
 
 class TicketError(Exception):
@@ -1611,8 +1658,9 @@ class Navigator:
         reply resolves the Finding.
         Being stuck escalates the Tip a level; PairAI, not the model,
         tracks the level. A question that boils down to "how do I solve
-        this?" is answered at the current level without escalating, since
-        only the model can tell what kind of question it is.
+        this?" is answered at the current level without escalating, one
+        that asks for more help in words one level up - only the model can
+        tell which it is, and says so with a hidden `escalated` line.
         Never counts against the hourly budget, same principle as Ask. The
         Navigator may read and search the repo, but nothing more. The first
         call starts a Claude CLI session with the full context; follow-ups
@@ -1632,7 +1680,10 @@ class Navigator:
             tip = self.msg["tip"].format(n=level, max=MAX_TIP_LEVEL)
             tag = f"{self.msg['tag_consult']} · {tip}"
         else:
-            message = f"Current Tip level: {max(level, 1)}.\n"
+            message = f"Current Tip level: {max(level, 1)}."
+            if level >= MAX_TIP_LEVEL:
+                message += " There is no further level."
+            message += "\n"
             if finding:
                 message += (
                     f"The Driver replies to this Finding:\n{finding.label}\n"
@@ -1710,6 +1761,11 @@ class Navigator:
             self._notice(f"[error] claude: {detail}")
             return
         answer, hidden = split_hidden(out)
+        asked_for_more = question is not None and hidden.get("escalated") == "yes"
+        if asked_for_more and level < MAX_TIP_LEVEL:
+            # The model answered one above the level the message named.
+            level = max(level, 1) + 1
+            tag += f" · {self.msg['tip'].format(n=level, max=MAX_TIP_LEVEL)}"
         topic = hidden.get("topic")
         current = current or Consult(session=session_id)
         if topic and topic not in current.topics:

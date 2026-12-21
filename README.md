@@ -118,6 +118,11 @@ where you are (`Tip 2/3`):
    unlocks the problem, explained in two or three sentences
 3. in prose, what has to change and in which order - but not how
 
+Asking for more help with the current problem in your own words ("give me
+more tips", "explain it in more detail"), in a question or a reply to a
+Finding, moves you one level up just like `?`. "Explain X" for a named
+concept doesn't.
+
 There is no level 4: the next step would be the solution, so a fourth `?`
 asks you to explain your approach instead. Your answer goes to the
 Consult, where it gets checked like any other approach. `?!` starts a
