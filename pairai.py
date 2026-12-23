@@ -30,6 +30,9 @@ In a terminal, output that arrives while the input line waits appears above
 it, arrow up recalls earlier inputs and Tab completes commands, open
 Finding numbers and Ticket paths. Answers are rendered there (markdown,
 highlighted code, '#' as a table); elsewhere they are plain coloured lines.
+A status bar under the input line shows the Ticket, the mode if `fast`, the Tip
+level, the open Findings, where plain text goes, the calls left and whether a
+review waits for the Consult to go quiet.
 
 Modes: `learn` (every start) keeps all the struggle on the craft. `fast` has no
 passive Nudges, lets Findings name the problem, starts Tips at level 2 with
@@ -59,7 +62,7 @@ from collections import deque
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
-from threading import RLock, Timer
+from threading import Lock, RLock, Timer
 from typing import ClassVar
 
 try:
@@ -68,6 +71,7 @@ try:
     from prompt_toolkit.history import FileHistory
     from prompt_toolkit.patch_stdout import patch_stdout
     from prompt_toolkit.styles import Style
+    from prompt_toolkit.utils import get_cwidth
 except ImportError:
     sys.exit("prompt_toolkit missing:  pip install prompt_toolkit")
 
@@ -107,6 +111,7 @@ AI_HEURISTIC_FLOOR = 40  # ...and at least this many changed lines...
 WEAKNESS_PROMOTE_THRESHOLD = 3  # ...gets treated as a Flagged (likely AI) change
 CONSULT_TOOLS = "Read,Grep,Glob"  # read-only; see docs/adr/0002
 CONSULT = "consult"  # the Consult's key among the open conversations
+STATUS_TICKET_WIDTH = 30  # the Ticket's share of the status bar
 MAX_TIP_LEVEL = 3  # one more step would be the solution
 MODES = ("learn", "fast")  # how strict the Navigator is; every start is learn
 FAST_FIRST_TIP = 2  # in fast there is no level 1
@@ -143,7 +148,9 @@ C = {
 
 # The Driver's typing on the interactive input line: what C["input"] is on
 # the plain one.
-INPUT_STYLE = Style.from_dict({"": "bold ansiwhite"})
+INPUT_STYLE = Style.from_dict(
+    {"": "bold ansiwhite", "bottom-toolbar": "noreverse nobold ansibrightblack"}
+)
 
 SEVERITY_COLOR = {
     "blocker": "red",
@@ -747,6 +754,8 @@ MSG = {
         "solution. Instead, explain your approach: what would you try first, "
         "and why?",
         "calls_left": "{n} calls left",
+        "status_open": "open: {numbers}",
+        "status_waits": "review waits",
         "unanswered_checks": "{n} unanswered Understanding Check(s) from last session",
         "check_resolved": "(understanding check resolved)",
         "finding_resolved": "(Finding resolved)",
@@ -809,6 +818,8 @@ MSG = {
         "die Loesung. Erklaer stattdessen deinen Ansatz: Was wuerdest du "
         "zuerst versuchen, und warum?",
         "calls_left": "{n} Calls uebrig",
+        "status_open": "offen: {numbers}",
+        "status_waits": "Review wartet",
         "unanswered_checks": "{n} unbeantwortete Verstaendnisfrage(n) aus der letzten Session",
         "check_resolved": "(Verstaendnisfrage geklaert)",
         "finding_resolved": "(Finding geklaert)",
@@ -902,11 +913,14 @@ class Budget:
     def __init__(self, limit):
         self.limit = limit
         self.calls = deque()
+        # A Nudge's thread and the status bar both count.
+        self._lock = Lock()
 
     def _trim(self):
         cutoff = time.time() - 3600
-        while self.calls and self.calls[0] < cutoff:
-            self.calls.popleft()
+        with self._lock:
+            while self.calls and self.calls[0] < cutoff:
+                self.calls.popleft()
 
     def allows(self):
         self._trim()
@@ -1584,6 +1598,9 @@ class Navigator:
         # The Ticket parts last read (see _read_ticket) and which Ticket
         # they belong to: reviews use this copy and never fetch.
         self._ticket_cache = (None, [])
+        self.ticket_title = None  # of the Ticket last read, for the status bar
+        # Redraws the status bar after changes that print nothing.
+        self.on_change = lambda: None
         self._sync_ticket()
         # When the Navigator last spoke in each conversation ("consult" or a
         # Finding uid), so plain text goes to the latest one (LIFO).
@@ -1864,6 +1881,7 @@ class Navigator:
         with self._lock:
             self.pending.add(path)
             self._start_timer(self.idle_seconds)
+        self.on_change()
 
     def _start_timer(self, seconds):
         """(Re)start the countdown to the next passive review."""
@@ -1913,6 +1931,17 @@ class Navigator:
     def review(self, manual=False, flagged=False):
         """Review the current changes: a passive Nudge, which waits while a
         Consult is active, or with `manual` an Ask."""
+        try:
+            self._review(manual, flagged)
+        finally:
+            self.on_change()  # a call may be spent without any output
+
+    @property
+    def nudge_waits(self):
+        """Are there changes whose Nudge waits for the Consult to go quiet?"""
+        return bool(not self.fast and self.pending and self._consult_seconds_left())
+
+    def _review(self, manual, flagged):
         if not manual and self.fast:
             return  # what's pending waits for Enter or a switch to `learn`
         seconds_left = self._consult_seconds_left()
@@ -1962,6 +1991,7 @@ class Navigator:
                 self._notice(self.msg["budget_exhausted"])
                 return
             self.budget.spend()
+        self.on_change()  # the model call can take a while
 
         extra_context = "\n\n".join([self._build_context(diff), *self._cached_ticket()])
         answer = self._ask(diff, extra_context=extra_context, flagged=is_flagged)
@@ -2303,22 +2333,23 @@ class Navigator:
             source = sources["t"]
         else:
             source = sources["branch"].format(branch=self._branch)
+        title = self._read_title()
+        if self.tracker == "github" and not title:  # no fetch has come through yet
+            return self.msg["ticket_unfetched"].format(path=self.ticket, source=source)
+        name = title or self.ticket
+        return self.msg["ticket"].format(title=name, path=self.ticket, source=source)
+
+    def _read_title(self):
+        """The active Ticket's title: its heading, or the fetched issue's.
+        None when there is none to read."""
         if self.tracker == "github":
-            if not self._issue:  # no fetch has come through yet
-                return self.msg["ticket_unfetched"].format(
-                    path=self.ticket, source=source
-                )
-            title = self._issue["title"]
-            return self.msg["ticket"].format(
-                title=title, path=self.ticket, source=source
-            )
+            return self._issue["title"] if self._issue else None
         try:
             text = (self.root / self.ticket).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
-            text = ""
+            return None
         title = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
-        name = title.group(1).strip() if title else self.ticket
-        return self.msg["ticket"].format(title=name, path=self.ticket, source=source)
+        return title.group(1).strip() if title else None
 
     def _ticket_context(self):
         """The active Ticket plus its spec, as separate parts, fetched or
@@ -2347,6 +2378,7 @@ class Navigator:
         GitHub - into parts sharing one line budget (the Ticket comes
         first, the spec gets whatever is left), and keep them for
         reviews."""
+        self.ticket_title = self._read_title() if self.ticket else None
         if not self.ticket:
             self._ticket_cache = (None, [])
             return []
@@ -2445,38 +2477,120 @@ class Navigator:
         spoke = self._spoke.get(finding.uid)
         return spoke is None or spoke < max(self._spoke.values())
 
-    def handle_input(self, text):
-        """Route one line typed at the prompt: 'm' toggles the Mode;
-        'a' always flags-and-asks
-        (the documented shortcut, never swallowed as a reply even when a
-        check is open); '? <text>' is a Consult, '?' alone asks for the
-        next Tip and '?!' starts a fresh one; 't ...' manages the active
-        Ticket; '#' and '#n ...' list and target Findings; other non-empty
-        text answers the newest open Finding if the Navigator spoke in it
-        last, else it goes to the active Consult; anything else is a plain
-        Ask."""
+    def route(self, text):
+        """Where one line typed at the prompt goes, as (command, argument):
+        'm' toggles the Mode; 'a' always flags-and-asks (the documented
+        shortcut, never swallowed as a reply even when a check is open);
+        '? <text>' is a Consult, '?' alone asks for the next Tip and '?!'
+        starts a fresh one; 't ...' manages the active Ticket; '#' and
+        '#n ...' list and target Findings; other non-empty text answers the
+        newest open Finding if the Navigator spoke in it last, else it goes
+        to the active Consult; anything else is a plain Ask.
+        handle_input acts on this and the status bar shows where plain text
+        goes, so the two can't disagree. Changes nothing."""
         numbered = re.fullmatch(r"#(?:(\d+)\b[:,]?\s*(.*))?", text)
         if numbered:
             number = int(numbered[1]) if numbered[1] else None
-            self.finding_command(number, (numbered[2] or "").strip())
-        elif text.lower() == "a":
+            return "finding", (number, (numbered[2] or "").strip())
+        if text.lower() == "a":
+            return "flag", None
+        if text.lower() == "m":
+            return "mode", None
+        if text == "t" or text.startswith("t "):
+            return "ticket", text[1:].strip()
+        if text.startswith("?!"):
+            return "fresh", text[2:].strip()
+        if text == "?":
+            return "stuck", None
+        if text.startswith("?"):
+            return "consult", text[1:].strip()
+        if text and self._consult_is_target():
+            return "consult", text
+        finding = self.open_checks.active() if text else None
+        if finding:
+            return "reply", text
+        return "ask", None
+
+    def handle_input(self, text):
+        """Act on one line typed at the prompt (see route)."""
+        command, arg = self.route(text)
+        if command == "finding":
+            self.finding_command(*arg)
+        elif command == "flag":
             self.ask(mark_ai=True)
-        elif text.lower() == "m":
+        elif command == "mode":
             self.toggle_mode()
-        elif text == "t" or text.startswith("t "):
-            self.ticket_command(text[1:].strip())
-        elif text.startswith("?!"):
-            self.fresh_consult(text[2:].strip())
-        elif text == "?":
+        elif command == "ticket":
+            self.ticket_command(arg)
+        elif command == "fresh":
+            self.fresh_consult(arg)
+        elif command == "stuck":
             self.stuck()
-        elif text.startswith("?"):
-            self.consult(text[1:].strip())
-        elif text and self._consult_is_target():
-            self.consult(text)
-        elif text and self.open_checks.active() is not None:
-            self.reply(text)
+        elif command == "consult":
+            self.consult(arg)
+        elif command == "reply":
+            self.reply(arg)
         else:
             self.ask(mark_ai=False)
+
+
+# ---------------------------------------------------------------- Status bar
+
+
+def _truncate(text, width):
+    """`text` cut to `width` terminal columns, marked with an ellipsis."""
+    if get_cwidth(text) <= width:
+        return text
+    while text and get_cwidth(text) > width - 1:
+        text = text[:-1]
+    return text + "\u2026"
+
+
+def _ticket_segment(nav):
+    """The Ticket's number or file plus title. A title that starts with the
+    file's number ("03: ...") names the Ticket by itself."""
+    title = nav.ticket_title
+    if nav.tracker == "github":
+        name = nav.ticket
+    else:
+        file = Path(nav.ticket)
+        number = re.match(r"\d+", file.name)
+        if title and number and title.startswith(number[0]):
+            return title
+        name = file.name
+    return f"{name} {title}" if title else name
+
+
+def status_line(nav, width=None):
+    """The status bar for the Navigator's current state. In a terminal
+    `width` columns wide, segments drop from the right instead of wrapping."""
+    segments = []
+    if nav.ticket:
+        segments.append(_truncate(_ticket_segment(nav), STATUS_TICKET_WIDTH))
+    if nav.fast:
+        segments.append("fast")
+    consult = nav.consults.get(nav.ticket)
+    if consult and consult.level:
+        segments.append(nav.msg["tip"].format(n=consult.level, max=MAX_TIP_LEVEL))
+    numbers = " ".join(f"#{e.number}" for e in nav.open_checks.open_items())
+    if numbers:
+        segments.append(nav.msg["status_open"].format(numbers=numbers))
+    # Any plain text stands for all of it: it is routed the same.
+    target = nav.route("plain text")[0]
+    if target == "reply":
+        segments.append(f"\u21b3 #{nav.open_checks.active().number}")
+    elif target == "consult":
+        segments.append(f"\u21b3 {nav.msg['tag_consult']}")
+    segments.append(nav.msg["calls_left"].format(n=nav.budget.left()))
+    if nav.nudge_waits:
+        segments.append(nav.msg["status_waits"])
+    while True:
+        line = " \u00b7 ".join(segments)
+        if width is None:
+            return line
+        if len(segments) == 1 or get_cwidth(line) <= width:
+            return _truncate(line, width)
+        segments.pop()
 
 
 class Handler(FileSystemEventHandler):
@@ -2532,13 +2646,20 @@ def prompt_session(nav):
     """The input line, with its history kept across restarts."""
     history = nav.root / ".review" / "input_history"
     history.parent.mkdir(parents=True, exist_ok=True)
-    return PromptSession(
+
+    def toolbar():
+        return status_line(nav, session.app.output.get_size().columns)
+
+    session = PromptSession(
+        bottom_toolbar=toolbar,
         history=FileHistory(str(history)),
         completer=CommandCompleter(nav),
         # Only on Tab: an open menu would take arrow up away from the history.
         complete_while_typing=False,
         style=INPUT_STYLE,
     )
+    nav.on_change = session.app.invalidate
+    return session
 
 
 def _read_lines(nav, read_line):
