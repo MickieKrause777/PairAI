@@ -28,7 +28,8 @@ While it's running:
     m            switch between the learn and fast Mode
 In a terminal, output that arrives while the input line waits appears above
 it, arrow up recalls earlier inputs and Tab completes commands, open
-Finding numbers and Ticket paths.
+Finding numbers and Ticket paths. Answers are rendered there (markdown,
+highlighted code, '#' as a table); elsewhere they are plain coloured lines.
 
 Modes: `learn` (every start) keeps all the struggle on the craft. `fast` has no
 passive Nudges, lets Findings name the problem, starts Tips at level 2 with
@@ -59,6 +60,7 @@ from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from threading import RLock, Timer
+from typing import ClassVar
 
 try:
     from prompt_toolkit import PromptSession
@@ -74,6 +76,19 @@ try:
     from watchdog.observers import Observer
 except ImportError:
     sys.exit("watchdog missing:  pip install watchdog")
+
+try:
+    from markdown_it import MarkdownIt  # comes with rich
+    from rich.console import Console, Group
+    from rich.markdown import CodeBlock, Heading, Markdown
+    from rich.padding import Padding
+    from rich.segment import Segment
+    from rich.syntax import Syntax
+    from rich.table import Table
+    from rich.text import Text
+    from rich.theme import Theme
+except ImportError:
+    sys.exit("rich missing:  pip install rich")
 
 # ---------------------------------------------------------------- Configuration
 
@@ -137,6 +152,29 @@ SEVERITY_COLOR = {
     "minor": "cyan",
     "klein": "cyan",
 }
+
+# The same colours in rich's names, for RichUI.
+RICH_COLOR = {"red": "red", "yellow": "yellow", "cyan": "bright_cyan"}
+RICH_GREY = "white"  # C["grey"]
+RICH_THEME = Theme(
+    {
+        "markdown.code": "bold bright_white",
+        "markdown.link_url": "underline",
+    }
+)
+# A Finding line as a model may write it: the severity tag, possibly after a
+# list marker, a number or bold.
+FINDING_LINE = re.compile(
+    r"(?P<lead>(?:\s|\*|-(?=\s)|\d+[.)](?=\s)|#\d+)*)"
+    rf"\[(?P<severity>{'|'.join(SEVERITY_COLOR)})\]\**(?P<colon>:?)\s*(?P<rest>.*)",
+    re.IGNORECASE,
+)
+# The spot a Finding starts with ("path:line"), then its question.
+FINDING_SPOT = re.compile(
+    r"(?:(?P<spot>\S+:\d+(?:[-,:]\d+)*[`*]*)(?=[\s:\u2013\u2014-]|$)"
+    r"\s*[:\u2013\u2014-]?\s*)?(?P<question>.*)"
+)
+TABLE_MIN_WIDTH = 60  # below this, '#' lists Findings as lines
 
 SYSTEM_PROMPTS = {
     "en": {
@@ -1233,6 +1271,265 @@ class Consults:
             self._save()
 
 
+# ---------------------------------------------------------------- Output
+#
+# Everything the Navigator says goes through a UI: an answer (header parts and
+# body), a notice, the '#' list of open Findings and the startup banner.
+
+
+def colour_of(severity):
+    return SEVERITY_COLOR.get(severity.lower(), "cyan")
+
+
+def severity_colour(line):
+    """The colour name of a line, by the severity tag it starts with."""
+    return colour_of(re.sub(r"[^a-zA-Z]", "", line.split("]")[0]))
+
+
+class PlainUI:
+    """Coloured lines, for when stdin or stdout is not a terminal."""
+
+    def notice(self, text):
+        print(f"{C['grey']}  {text}{C['off']}")
+        resume_input_colour()
+
+    def answer(self, header, body, verbatim=False):
+        """`verbatim` marks a body that is not markdown, such as lint output;
+        nothing is rendered here anyway."""
+        print(f"\n{C['grey']}{' · '.join(header)}{C['off']}")
+        fenced = False  # inside a code block, indentation is part of the code
+        for line in body.splitlines():
+            if line.strip().startswith("```"):
+                fenced = not fenced
+            elif fenced:
+                print(f"  {C['cyan']}{line.rstrip()}{C['off']}")
+                continue
+            line = line.strip()
+            if not line:
+                continue
+            print(f"  {C[severity_colour(line)]}{line}{C['off']}")
+        print()
+        resume_input_colour()
+
+    def findings(self, header, entries):
+        self.answer(header, "\n".join(e.label for e in entries))
+
+    def banner(self, title, subtitle, details):
+        print(f"{C['bold']}{title}{C['off']} — {subtitle}")
+        lines = "\n".join(f"  {detail}" for detail in details)
+        print(f"{C['grey']}{lines}{C['off']}\n")
+        resume_input_colour()
+
+
+class _Code(CodeBlock):
+    """A highlighted code block without a background or padding, so that
+    copying it takes the code and nothing around it."""
+
+    def __rich_console__(self, console, options):
+        yield Syntax(
+            str(self.text).rstrip(),
+            self.lexer_name,
+            theme="ansi_dark",
+            background_color="default",
+            word_wrap=True,
+        )
+
+
+class _Heading(Heading):
+    LEVEL_ALIGN = dict.fromkeys(Heading.LEVEL_ALIGN, "left")
+
+
+class _Markdown(Markdown):
+    elements: ClassVar = {
+        **Markdown.elements,
+        "fence": _Code,
+        "heading_open": _Heading,
+    }
+
+    def __init__(self, markup, **kwargs):
+        super().__init__(markup, **kwargs)
+        # Models fence their code, so indented lines are prose, and a line
+        # such as "[minor]: why?" is no link definition (it would vanish).
+        parser = MarkdownIt().enable(["strikethrough", "table"])
+        self.parsed = parser.disable(["code", "reference"]).parse(markup)
+
+
+FENCE = re.compile(r"\s*(`{3,}|~{3,})")
+
+
+def _split_fences(text):
+    """`text` as (is_code, lines) blocks; the fences belong to the code."""
+    blocks, fence = [], None
+    for line in text.splitlines():
+        marker = FENCE.match(line)
+        is_code = bool(fence or marker)
+        if fence is None:
+            fence = marker[1] if marker else None
+        elif marker and marker[1].startswith(fence):
+            # Only a bare fence closes the block.
+            fence = fence if line[marker.end() :].strip() else None
+        if not blocks or blocks[-1][0] != is_code:
+            blocks.append((is_code, []))
+        blocks[-1][1].append(line)
+    return blocks
+
+
+# What markdown would take out of prose about code: `_`, `\`, `<` and `*`
+# are meant literally (dunder names, paths, generics, globs) unless a pair of
+# asterisks clearly wraps words. Code spans stay as they are.
+_INLINE = re.compile(
+    r"(?P<code>(?<!`)(`+)(?!`)(?:(?!\n\s*\n)[\s\S])+?(?<!`)\2(?!`))"
+    r"|(?<![\w*/\\.])(?P<mark>\*\*?)(?=[^\s*./])(?P<words>[^*\n]+?)"
+    r"(?<=[^\s*/\\])(?P=mark)(?![\w*/])"
+    r"|(?P<literal>[\\_*<])"
+)
+
+
+def _literal(match):
+    if match["code"]:
+        return match["code"]
+    if match["mark"]:
+        words = _INLINE.sub(_literal, match["words"])
+        return f"{match['mark']}{words}{match['mark']}"
+    return "\\" + match["literal"]
+
+
+def _markdown(text, style, inline=False):
+    """`text` as markdown, keeping its line breaks. `inline` text is never
+    read as a list or heading, whatever it starts with."""
+    out = []
+    for is_code, lines in _split_fences(text):
+        if not is_code:
+            prose = _INLINE.sub(_literal, "\n".join(lines))
+            # Two trailing spaces: a hard line break.
+            lines = [f"{l.rstrip()}  " if l.strip() else "" for l in prose.split("\n")]
+        out += lines
+    if inline and out:
+        out[0] = re.sub(r"^(\d*)(?=[.)#>+-])", r"\1\\", out[0])
+    return _Markdown("\n".join(out), style=style, hyperlinks=False)
+
+
+class _Hanging:
+    """A Finding, its further lines indented under the first."""
+
+    def __init__(self, finding):
+        number = re.search(r"#\d+", finding["lead"])
+        tag = f"[{finding['severity']}]{finding['colon']}"
+        head = [tag, number[0] if number else "", finding["rest"]]
+        self.colour = RICH_COLOR[colour_of(finding["severity"])]
+        self.lines = [" ".join(part for part in head if part)]
+
+    def __rich_console__(self, console, options):
+        narrower = options.update(width=max(options.max_width - 4, 1))
+        first = True
+        for text in self.lines:
+            for line in console.render_lines(
+                _markdown(text, self.colour), narrower, pad=False
+            ):
+                yield Segment("  " if first else "    ")
+                yield from line
+                yield Segment.line()
+                first = False
+
+
+def _indented(renderable):
+    return Padding(renderable, (0, 0, 0, 2), expand=False)
+
+
+def _body(text):
+    """An answer body: Findings in their severity colour, the rest as
+    markdown in the Navigator's."""
+    parts, prose = [], []
+
+    def flush():
+        if any(line.strip() for line in prose):
+            parts.append(_indented(_markdown("\n".join(prose), RICH_COLOR["cyan"])))
+        prose.clear()
+
+    for is_code, lines in _split_fences(text):
+        for line in lines:
+            finding = None if is_code else FINDING_LINE.match(line)
+            after_finding = not prose and parts and isinstance(parts[-1], _Hanging)
+            if finding:
+                flush()
+                parts.append(_Hanging(finding))
+            elif after_finding and not is_code and line[:1].isspace() and line.strip():
+                parts[-1].lines.append(line.strip())
+            else:
+                prose.append(line)
+    flush()
+    return Group(*parts)
+
+
+class RichUI:
+    """Rendered output for a terminal: markdown, hanging indentation, severity
+    colours, highlighted code and the '#' list as a table."""
+
+    def __init__(self, console=None):
+        # ANSI codes even on a legacy Windows console: rich would otherwise
+        # write around patch_stdout, into the input line.
+        self.console = console or Console(force_terminal=True, legacy_windows=False)
+        self.console.push_theme(RICH_THEME)
+
+    def notice(self, text):
+        self.console.print(_indented(Text(text, style=RICH_GREY)))
+
+    def _header(self, header):
+        self.console.print()
+        self.console.print(
+            Text(" · ".join(header), style=RICH_GREY),
+            no_wrap=True,
+            overflow="ellipsis",
+        )
+
+    def answer(self, header, body, verbatim=False):
+        # One write, so that another thread's output can't come in between.
+        with self.console:
+            self._header(header)
+            if verbatim:
+                style = RICH_COLOR["cyan"]
+                self.console.print(_indented(Text(body, style=style)))
+            else:
+                self.console.print(_body(body))
+            self.console.print()
+
+    def findings(self, header, entries):
+        width = self.console.width
+        if width < TABLE_MIN_WIDTH:
+            self.answer(header, "\n".join(e.label for e in entries))
+            return
+        table = Table.grid(padding=(0, 2), expand=True)
+        table.add_column(justify="right", no_wrap=True)
+        table.add_column(no_wrap=True)
+        table.add_column(max_width=width // 3, overflow="fold")
+        table.add_column(ratio=1)
+        for entry in entries:
+            finding = FINDING_LINE.match(entry.text)
+            severity = finding["severity"] if finding else ""
+            rest = finding["rest"] if finding else entry.text
+            parts = FINDING_SPOT.match(re.sub(r"^#\d+\s+", "", rest))
+            spot = (parts["spot"] or "").replace("`", "").strip("*")
+            colour = RICH_COLOR[colour_of(severity)]
+            table.add_row(
+                Text(f"#{entry.number}", style=colour),
+                Text(severity, style=colour),
+                Text(spot),
+                _markdown(parts["question"], colour, inline=True),
+            )
+        with self.console:
+            self._header(header)
+            self.console.print(_indented(table))
+            self.console.print()
+
+    def banner(self, title, subtitle, details):
+        with self.console:
+            self.console.print(Text.assemble((title, "bold"), f" - {subtitle}"))
+            for detail in details:
+                for line in detail.splitlines():
+                    self.console.print(_indented(Text(line.strip(), style=RICH_GREY)))
+            self.console.print()
+
+
 # ---------------------------------------------------------------- Navigator
 
 
@@ -1249,6 +1546,7 @@ class Navigator:
         gh_runner=None,
         clock=time.time,
         mode="learn",
+        ui=None,
     ):
         if mode not in MODES:
             raise ValueError(f"unknown mode: {mode}")
@@ -1257,6 +1555,7 @@ class Navigator:
         self.model = model
         self.budget = Budget(budget)
         self.quiet_lint = quiet_lint
+        self.ui = ui or (RichUI() if interactive() else PlainUI())
         self.lang = lang
         self.msg = MSG[lang]
         self.idle_seconds = idle_seconds
@@ -1506,33 +1805,20 @@ class Navigator:
     # -- Output ----------------------------------------------------
 
     def _notice(self, text):
-        print(f"{C['grey']}  {text}{C['off']}")
-        resume_input_colour()
+        self.ui.notice(text)
 
-    def _print(self, text, tag=None):
-        stamp = time.strftime("%H:%M")
-        tag = tag or self.msg["tag_navigator"]
-        if self.fast:
-            tag += " · fast"
-        print(
-            f"\n{C['grey']}{stamp} · {tag} · "
-            f"{self.msg['calls_left'].format(n=self.budget.left())}{C['off']}"
-        )
-        fenced = False  # inside a code block, indentation is part of the code
-        for line in text.splitlines():
-            if line.strip().startswith("```"):
-                fenced = not fenced
-            elif fenced:
-                print(f"  {C['cyan']}{line.rstrip()}{C['off']}")
-                continue
-            line = line.strip()
-            if not line:
-                continue
-            word = re.sub(r"[^a-zA-Z]", "", line.split("]")[0]).lower()
-            colour = C[SEVERITY_COLOR.get(word, "cyan")]
-            print(f"  {colour}{line}{C['off']}")
-        print()
-        resume_input_colour()
+    def _header(self, tag=None):
+        """The parts of an answer's header line."""
+        fast = ["fast"] if self.fast else []
+        return [
+            time.strftime("%H:%M"),
+            tag or self.msg["tag_navigator"],
+            *fast,
+            self.msg["calls_left"].format(n=self.budget.left()),
+        ]
+
+    def _print(self, text, tag=None, verbatim=False):
+        self.ui.answer(self._header(tag), text, verbatim=verbatim)
 
     def greet(self):
         """The startup banner: what is being watched, with which context."""
@@ -1546,33 +1832,31 @@ class Navigator:
         info = msg["info"].format(
             idle=self.idle_seconds, budget=self.budget.limit, model=self.model
         )
-        print(f"{C['bold']}{msg['running']}{C['off']} — {msg['your_keyboard']}")
-        print(f"{C['grey']}  {self.root}")
-        print(f"  {info}")
+        details = [str(self.root), info]
         if self.fast:
-            print(f"  {msg['mode'][self.mode]}")
+            details.append(msg["mode"][self.mode])
         if self.weaknesses:
-            print(f"  {msg['watching_for'].format(items=', '.join(self.weaknesses))}")
+            details.append(msg["watching_for"].format(items=", ".join(self.weaknesses)))
         if self.open_checks.open_count():
             n = self.open_checks.open_count()
-            print(f"  {msg['unanswered_checks'].format(n=n)}")
+            details.append(msg["unanswered_checks"].format(n=n))
         if self.tracker is None:
-            print(f"  {msg['no_tracker']}")
+            details.append(msg["no_tracker"])
         else:
             if issue_error:
-                print(f"  {issue_error}")
-            print(f"  {self._ticket_line()}")
+                details.append(issue_error)
+            details.append(self._ticket_line())
         stored = self.consults.get(self.ticket) if self.ticket else None
         if stored:
             at = ""
             if stored.level:
                 tip = msg["tip"].format(n=stored.level, max=MAX_TIP_LEVEL)
                 at = msg["consult_at"].format(tip=tip)
-            print(f"  {msg['consult_continues'].format(at=at)}")
+            details.append(msg["consult_continues"].format(at=at))
         if self._after_long_break(stored):
-            print(f"  {msg['long_break']}")
-        print(f"  {msg['controls']}{C['off']}\n")
-        resume_input_colour()
+            details.append(msg["long_break"])
+        details.append(msg["controls"])
+        self.ui.banner(msg["running"], msg["your_keyboard"], details)
 
     # -- Flow --------------------------------------------------------
 
@@ -1644,7 +1928,8 @@ class Navigator:
         if not self.quiet_lint and files:
             local = self._lint(files)
             if local:
-                self._print("\n".join(local), tag=self.msg["tag_lint"])
+                tag = self.msg["tag_lint"]
+                self._print("\n".join(local), tag=tag, verbatim=True)
 
         diff = self._diff()
         if not diff:
@@ -1731,7 +2016,7 @@ class Navigator:
         if number is None:
             items = self.open_checks.open_items()
             if items:
-                self._print("\n".join(e.label for e in items))
+                self.ui.findings(self._header(), items)
             else:
                 self._notice(self.msg["no_open_findings"])
             return
