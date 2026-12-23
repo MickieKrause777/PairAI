@@ -61,6 +61,18 @@ still working on your last line there is no input line yet. The input history is
 `.review/input_history`. When stdin or stdout isn't a terminal (piped, CI),
 PairAI reads plain lines without any of this.
 
+A status bar under the input line shows the state you are working in, for
+example:
+
+```
+03: The status bar · fast · Tip 2/3 · open: #1 #3 · ↳ #3 · 14 calls left · review waits
+```
+
+That is the active Ticket, `fast` while that Mode is on, the current Tip level,
+the open Findings, where your next plain-text reply goes (`↳ #3` or
+`↳ consult`), the calls left this hour and whether a review is waiting for the
+Consult to go quiet. In a narrow terminal, parts drop from the right.
+
 It also speaks up on its own after a pause - see **Nudge** below.
 
 ## How it works
