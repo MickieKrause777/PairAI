@@ -26,6 +26,9 @@ While it's running:
     #n text      answer Finding n ('#n -' sets it aside)
     other text   answer the newest Finding if it spoke last, else the Consult
     m            switch between the learn and fast Mode
+In a terminal, output that arrives while the input line waits appears above
+it, arrow up recalls earlier inputs and Tab completes commands, open
+Finding numbers and Ticket paths.
 
 Modes: `learn` (every start) keeps all the struggle on the craft. `fast` has no
 passive Nudges, lets Findings name the problem, starts Tips at level 2 with
@@ -52,9 +55,19 @@ import sys
 import time
 import uuid
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from threading import RLock, Timer
+
+try:
+    from prompt_toolkit import PromptSession
+    from prompt_toolkit.completion import Completer, Completion
+    from prompt_toolkit.history import FileHistory
+    from prompt_toolkit.patch_stdout import patch_stdout
+    from prompt_toolkit.styles import Style
+except ImportError:
+    sys.exit("prompt_toolkit missing:  pip install prompt_toolkit")
 
 try:
     from watchdog.events import FileSystemEventHandler
@@ -112,6 +125,10 @@ C = {
     "input": "\033[1;97m",
     "off": "\033[0m",
 }
+
+# The Driver's typing on the interactive input line: what C["input"] is on
+# the plain one.
+INPUT_STYLE = Style.from_dict({"": "bold ansiwhite"})
 
 SEVERITY_COLOR = {
     "blocker": "red",
@@ -834,7 +851,9 @@ def have(tool):
 def resume_input_colour():
     """Every coloured print ends with a reset, so re-apply the Driver's
     input colour afterwards - otherwise their typing drops back to the
-    terminal default mid-line."""
+    terminal default mid-line. The interactive input line styles itself."""
+    if interactive():
+        return
     sys.stdout.write(C["input"])
     sys.stdout.flush()
 
@@ -2190,6 +2209,75 @@ class Handler(FileSystemEventHandler):
         self.nav.schedule(p)
 
 
+# ---------------------------------------------------------------- Input line
+
+
+class CommandCompleter(Completer):
+    """Tab on the input line: the commands, '#n' for the open Findings and,
+    with a local tracker, the Ticket files 't' can name."""
+
+    def __init__(self, nav):
+        self.nav = nav
+
+    def get_completions(self, document, complete_event):
+        line = document.text_before_cursor
+        if line.startswith("t ") and self.nav.tracker == "local":
+            yield from self._scratch_paths(line[2:])
+            return
+        numbers = [f"#{e.number}" for e in self.nav.open_checks.open_items()]
+        for command in ("?", "?!", "#", *numbers, "t", "m"):
+            if command.startswith(line):
+                yield Completion(command, start_position=-len(line))
+
+    def _scratch_paths(self, typed):
+        """The markdown files under .scratch/ whose path contains `typed`."""
+        wanted = typed.replace("\\", "/").lower()
+        files = sorted((self.nav.root / ".scratch").rglob("*.md"))
+        for file in files:
+            path = file.relative_to(self.nav.root).as_posix()
+            if wanted in path.lower():
+                yield Completion(path, start_position=-len(typed))
+
+
+def interactive():
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def prompt_session(nav):
+    """The input line, with its history kept across restarts."""
+    history = nav.root / ".review" / "input_history"
+    history.parent.mkdir(parents=True, exist_ok=True)
+    return PromptSession(
+        history=FileHistory(str(history)),
+        completer=CommandCompleter(nav),
+        # Only on Tab: an open menu would take arrow up away from the history.
+        complete_while_typing=False,
+        style=INPUT_STYLE,
+    )
+
+
+def _read_lines(nav, read_line):
+    """Hand the Driver's lines to the Navigator until Ctrl-C or Ctrl-D."""
+    try:
+        while True:
+            nav.handle_input(read_line().strip())
+    except (EOFError, KeyboardInterrupt):
+        pass
+
+
+def run_session(nav):
+    """Greet, take the Driver's input and say goodbye. In a terminal, what
+    other threads print meanwhile appears above the input line and leaves
+    what is typed intact."""
+    terminal = interactive()
+    # raw: the colour codes pass through. The banner and the last line are
+    # inside too, so a legacy Windows console renders their colours as well.
+    with patch_stdout(raw=True) if terminal else nullcontext():
+        nav.greet()
+        _read_lines(nav, prompt_session(nav).prompt if terminal else input)
+        print(f"{C['off']}\n{C['grey']}{nav.msg['session_ended']}{C['off']}")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Navigator for pair programming")
     ap.add_argument("path", nargs="?", default=".")
@@ -2239,19 +2327,8 @@ def main():
     obs.schedule(Handler(nav), str(root), recursive=True)
     obs.start()
 
-    nav.greet()
-
-    try:
-        while True:
-            try:
-                line = input()
-            except EOFError:
-                break
-            nav.handle_input(line.strip())
-    except KeyboardInterrupt:
-        pass
+    run_session(nav)
     obs.stop()
-    print(f"{C['off']}\n{C['grey']}{msg['session_ended']}{C['off']}")
     obs.join()
 
 

@@ -12,6 +12,7 @@ authors = [{ name = "Fabian" }]
 requires-python = ">=3.9"
 dependencies = [
     "watchdog",
+    "prompt_toolkit>=3.0",
 ]
 
 [project.urls]

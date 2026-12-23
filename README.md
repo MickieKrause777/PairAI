@@ -51,7 +51,15 @@ While it's running:
 | `#2 -` + `Enter` | set Finding 2 aside |
 | any other text + `Enter` | answer the newest open Finding if it spoke last, else the Consult - see below |
 | `m` + `Enter` | switch between the `learn` and `fast` **Mode** - see **Modes** below |
-| `Ctrl-C` | quit |
+| `Tab` | complete a command, an open Finding's number (`#`) or a Ticket path (`t `) |
+| `Up` / `Down` | recall earlier inputs, also from earlier runs |
+| `Ctrl-C` / `Ctrl-D` | quit |
+
+Output that arrives while the input line is waiting (a Nudge, lint results)
+appears above it and leaves what you've typed intact. While the Navigator is
+still working on your last line there is no input line yet. The input history is kept in
+`.review/input_history`. When stdin or stdout isn't a terminal (piped, CI),
+PairAI reads plain lines without any of this.
 
 It also speaks up on its own after a pause - see **Nudge** below.
 
